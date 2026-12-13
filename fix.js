@@ -157,14 +157,11 @@ views.fix = () => {
   const k = ui.fixSub || 'issues';
   return `<div class="pagehead"><div><h1>Fix</h1><div class="sub">Find what is wrong, plan the fix, track what you did</div></div></div>${chips()}${k === 'issues' ? fixHome() : k === 'plan' ? planView() : k === 'offers' ? compareView() : k === 'log' ? logView() : settingsView()}`;
 };
-const baseOverview = views.overview;
-views.overview = () => { seed(); const n = issues().filter(i => i.bucket === 'attn' && i.sev <= 1).length; return baseOverview() + (debts().length ? `<div class="card" style="margin-top:14px"><h3>Fix <button class="link" data-go="fix">Open</button></h3><div>${n ? `<b class="neg">${n} urgent item${n > 1 ? 's' : ''}</b> need attention.` : 'No urgent items right now.'}</div></div>` : ''); };
-PB.TABS.splice(4, 0, ['fix', 'Fix']);
 
 // ---------- actions ----------
 const A = actions, ask = PB.ask;
 const done = () => { save(); PB.render(); };
-A.fxOpen = el => { ui.tab = 'fix'; ui.fixAcct = el.dataset.id; history.replaceState(null, '', '#fix'); PB.render(); scrollTo(0, 0); };
+A.fxOpen = el => { PB.go('fix'); ui.fixAcct = el.dataset.id; PB.render(); scrollTo(0, 0); };
 A.fxBack = () => { ui.fixAcct = null; PB.render(); };
 A.fxSub = el => { ui.fixSub = el.dataset.k; ui.fixAcct = null; PB.render(); };
 A.fxSnooze = el => ask('Dismiss this item', [{ n: 'why', l: 'Reason (it comes back if you reopen it)' }], v => { if (!v.why) return false; F().snooze[el.dataset.key] = { reason: v.why, ts: Date.now() }; log('Dismissed an item: ' + v.why); done(); });
@@ -209,6 +206,6 @@ A.fxDraft = el => {
   form.onsubmit = e => e.preventDefault();
 };
 
-if (location.hash === '#fix') ui.tab = 'fix';
-PB.render();
+PB.fix = { F, getCase, log, findCase };
+PB.fixSummary = () => { seed(); const live = issues().filter(i => i.bucket !== 'done'); let due7 = 0; debts().forEach(a => { const o = curObl(a.id); if (!o) return; const d = dayDiff(o.due); if (payState(o) !== 'posted' && d <= 7 && d >= -30) due7 += needed(o) || 0; }); if (!debts().length) return null; return { urgent: live.filter(i => i.sev <= 1).length, due7, offers: F().cases.reduce((n, c) => n + c.offers.filter(o => o.state === 'received').length, 0) }; };
 })();

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Pocketbook</title>
-<meta name="theme-color" content="#f3efe6">
+<meta name="theme-color" content="#0c1210">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icon-180.png">
@@ -18,9 +18,13 @@
   </header>
   <main id="view" tabindex="-1"></main>
 </div>
+<nav id="tabbar" aria-label="Main"></nav>
+<div id="sheet" hidden></div>
 <dialog id="dlg"><form method="dialog" id="dlgForm"></form></dialog>
 <script src="app.js"></script>
 <script src="fix.js"></script>
+<script src="import.js"></script>
+<script src="guide.js"></script>
 <script src="auth.js"></script>
 </body>
 </html>

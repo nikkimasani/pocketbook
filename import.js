@@ -1,0 +1,178 @@
+/* Import: bring numbers in from a ChatGPT summary (via a prompt + pasted JSON), a JSON file, or a bank CSV.
+   Everything is parsed in this browser. Nothing is uploaded except the encrypted vault. */
+(() => {
+'use strict';
+const PB = window.PB; if (!PB) return;
+const { esc, money, uid, ui, views, actions, ic } = PB;
+const S = () => PB.S();
+
+const PROMPT = `I'm going to paste your answer into my personal finance app. Using only the financial information in this conversation and anything I've shared with you before, reply with ONE JSON object and nothing else.
+
+Rules:
+- Use only facts I have actually given you. If something is unknown, use null. Never guess or invent numbers, dates or names.
+- Amounts are plain numbers in US dollars, no symbols. Dates are YYYY-MM-DD.
+- For cards and loans, "balance" is the amount owed, as a positive number.
+- Identify accounts by lender name plus at most the last 4 digits (example: "Example Bank card 1234"). Never include full account numbers, SSN, passwords, or street addresses.
+- "offers" are only offers a creditor actually made to me, not your suggestions.
+- Leave out any section that has nothing in it.
+
+Format:
+{
+ "pocketbook_import": 1,
+ "accounts": [{"name":"", "type":"checking|savings|invest|credit|loan", "balance":0, "limit":null, "apr":null, "opened_year":null, "status":"current|late30|late60|late90|collections|chargeoff", "past_due":null, "bureau_balance":null, "as_of":null}],
+ "obligations": [{"account":"", "due_date":"", "statement_amount":null, "required_amount":null}],
+ "offers": [{"account":"", "type":"fixed_payment|one_time_reduced|catch_up|fee_waiver|apr_reduction|settlement", "due_today":null, "installment":null, "frequency":"weekly|biweekly|monthly|null", "installments":null, "apr":null, "apr_after":null, "fee_waived":null, "enroll_by":null, "ends":null}],
+ "transactions": [{"date":"", "description":"", "amount":0, "category":"", "account":""}],
+ "budgets": {"Groceries": 0},
+ "goals": [{"name":"", "target":0, "saved":0}],
+ "credit": {"scores":[{"date":"", "score":0}], "late_payments":null, "hard_inquiries":null},
+ "plan": {"weekly_pay":null, "monthly_essentials":null, "monthly_reserve":null, "monthly_debt":null, "monthly_safety":null}
+}
+For transactions, spending is negative and income is positive.`;
+
+const TYPES = ['checking', 'savings', 'invest', 'credit', 'loan'], STATUS = ['current', 'late30', 'late60', 'late90', 'collections', 'chargeoff'];
+const OFFER_TYPES = ['fixed_payment', 'one_time_reduced', 'catch_up', 'fee_waiver', 'apr_reduction', 'settlement'], FREQ = ['weekly', 'biweekly', 'monthly'];
+const num = v => (typeof v === 'number' && isFinite(v)) ? v : (typeof v === 'string' && v.trim() !== '' && isFinite(+v.replace(/[$,]/g, '')) ? +v.replace(/[$,]/g, '') : null);
+const dte = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isNaN(new Date(v))) ? v : null;
+const key = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const st = ui.imp = ui.imp || { text: '', parsed: null, error: '', done: null, mode: 'add', copied: false };
+
+function parse(text) {
+  let t = String(text || '').trim();
+  if (!t) throw new Error('Paste ChatGPT’s answer first.');
+  t = t.replace(/^```(?:json)?/i, '').replace(/```$/, '');
+  const i = t.indexOf('{'), j = t.lastIndexOf('}');
+  if (i < 0 || j <= i) throw new Error('I could not find a JSON object. Ask ChatGPT to reply with only the JSON.');
+  let o; try { o = JSON.parse(t.slice(i, j + 1)); } catch (e) { throw new Error('That JSON has a typo (' + e.message.slice(0, 70) + '). Ask ChatGPT to resend it as valid JSON.'); }
+  if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Expected a JSON object.');
+  return o;
+}
+
+function plan(o) {
+  const w = [], P = { accounts: [], obls: [], offers: [], txns: [], budgets: {}, goals: [], scores: [], credit: {}, plan: null, w };
+  const names = new Map();
+  (Array.isArray(o.accounts) ? o.accounts : []).forEach((a, n) => {
+    if (!a || !a.name) return w.push(`Account ${n + 1} has no name, skipped.`);
+    const type = TYPES.includes(a.type) ? a.type : null; if (!type) return w.push(`"${a.name}" has an unknown type, skipped.`);
+    const bal = num(a.balance); if (bal == null) w.push(`"${a.name}" has no balance, set to $0. Fix it on Accounts.`);
+    const acc = { name: String(a.name).slice(0, 60), type, balance: Math.abs(bal ?? 0) };
+    if (type === 'credit' && num(a.limit) > 0) acc.limit = num(a.limit);
+    if (num(a.apr) != null) acc.apr = num(a.apr);
+    if (num(a.opened_year) > 1950) acc.opened = Math.round(num(a.opened_year));
+    const fx = {}; let hasFx = false;
+    if (STATUS.includes(a.status)) { fx.status = a.status; hasFx = true; }
+    if (num(a.past_due) != null) { fx.pastDue = num(a.past_due); hasFx = true; }
+    if (num(a.bureau_balance) != null) { fx.bureau = num(a.bureau_balance); hasFx = true; }
+    if (dte(a.as_of)) { fx.asOf = a.as_of; hasFx = true; }
+    if (hasFx && (type === 'credit' || type === 'loan')) { fx.verified = false; acc.fx = fx; }
+    P.accounts.push(acc); names.set(key(acc.name), acc);
+  });
+  const known = n => { const k = key(n); return names.get(k) || S().accounts.find(x => key(x.name) === k) || null; };
+  const pickName = n => { const a = known(n); return a ? a.name : null; };
+  (Array.isArray(o.obligations) ? o.obligations : []).forEach(x => {
+    const nm = pickName(x && x.account), due = dte(x && x.due_date);
+    if (!nm || !due) return w.push('An amount due was skipped (needs a known account and a YYYY-MM-DD date).');
+    const stmt = num(x.statement_amount), req = num(x.required_amount);
+    P.obls.push({ acct: nm, due, statement: stmt, required: req });
+  });
+  (Array.isArray(o.offers) ? o.offers : []).forEach(x => {
+    const nm = pickName(x && x.account); if (!nm) return w.push('An offer was skipped because its account was not found.');
+    const type = OFFER_TYPES.includes(x.type) ? x.type : null; if (!type) return w.push(`An offer for "${nm}" has an unknown type, skipped.`);
+    P.offers.push({ acct: nm, type, today: num(x.due_today), inst: num(x.installment), freq: FREQ.includes(x.frequency) ? x.frequency : null, count: num(x.installments), apr: num(x.apr), post: num(x.apr_after), fee: num(x.fee_waived), due: dte(x.enroll_by), end: dte(x.ends) });
+  });
+  (Array.isArray(o.transactions) ? o.transactions : []).forEach(x => {
+    const d = dte(x && x.date), amt = num(x && x.amount); if (!d || amt == null || !x.description) return;
+    const cat = PB.CATS.find(c => c.toLowerCase() === String(x.category || '').toLowerCase()) || PB.guess(String(x.description), amt);
+    P.txns.push({ date: d, desc: String(x.description).slice(0, 80), amount: amt, cat, acct: pickName(x.account) });
+  });
+  if (o.transactions && o.transactions.length > P.txns.length) w.push(`${o.transactions.length - P.txns.length} transactions skipped (missing date, amount or description).`);
+  if (o.budgets && typeof o.budgets === 'object') Object.entries(o.budgets).forEach(([k, v]) => { const c = PB.CATS.find(x => x.toLowerCase() === k.toLowerCase()); if (c && num(v) > 0) P.budgets[c] = num(v); });
+  (Array.isArray(o.goals) ? o.goals : []).forEach(g => { if (g && g.name && num(g.target) > 0) P.goals.push({ name: String(g.name).slice(0, 50), target: num(g.target), saved: num(g.saved) || 0 }); });
+  const c = o.credit || {};
+  (Array.isArray(c.scores) ? c.scores : []).forEach(s => { const sc = num(s && s.score); if (dte(s && s.date) && sc >= 300 && sc <= 850) P.scores.push({ date: s.date, score: Math.round(sc) }); });
+  if (num(c.late_payments) != null) P.credit.missed = Math.max(0, Math.round(num(c.late_payments)));
+  if (num(c.hard_inquiries) != null) P.credit.inquiries = Math.max(0, Math.round(num(c.hard_inquiries)));
+  const p = o.plan || {};
+  if (num(p.weekly_pay) > 0) P.plan = { weekly: num(p.weekly_pay), essentials: num(p.monthly_essentials) || 0, reserve: num(p.monthly_reserve) || 0, debt: num(p.monthly_debt) || 0, safety: num(p.monthly_safety) || 0, confirmed: false };
+  return P;
+}
+const counts = P => [['accounts', P.accounts.length], ['amounts due', P.obls.length], ['offers', P.offers.length], ['transactions', P.txns.length], ['budgets', Object.keys(P.budgets).length], ['goals', P.goals.length], ['credit scores', P.scores.length], ['paycheck plan', P.plan ? 1 : 0]].filter(x => x[1]);
+
+function apply(P, replace) {
+  let s = S();
+  if (replace) { PB.setS(PB.blank()); s = S(); }
+  const find = n => s.accounts.find(a => key(a.name) === key(n));
+  P.accounts.forEach(a => { const ex = find(a.name); if (ex) { Object.assign(ex, { balance: a.balance }, a.limit ? { limit: a.limit } : {}, a.apr != null ? { apr: a.apr } : {}, a.opened ? { opened: a.opened } : {}); if (a.fx) ex.fx = Object.assign(ex.fx || {}, a.fx, { verified: ex.fx ? ex.fx.verified : false }); } else s.accounts.push({ id: uid(), ...a }); });
+  const F = PB.fix && PB.fix.F();
+  const aid = n => { const a = find(n); return a ? a.id : null; };
+  if (F) {
+    P.obls.forEach(o => { const id = aid(o.acct); if (!id || F.obls.some(x => x.acct === id && x.due === o.due)) return; F.obls.push({ id: uid(), acct: id, due: o.due, statement: o.statement, required: o.required, source: o.required != null ? 'offer' : 'statement', offer: null }); });
+    P.offers.forEach(o => { const id = aid(o.acct); if (!id) return; const c = PB.fix.getCase(id); if (c.offers.some(x => x.type === o.type && x.today === o.today && x.inst === o.inst && x.end === o.end)) return; c.offers.push({ id: uid(), type: o.type, state: 'received', today: o.today, inst: o.inst, freq: o.freq, count: o.count, apr: o.apr, post: o.post, fee: o.fee, due: o.due, start: null, end: o.end, recurring: false, note: 'Imported, check the terms' }); c.events.push({ id: uid(), date: PB.today(), type: 'offer_received', note: o.type.replace(/_/g, ' ') + ' (imported)' }); });
+    if (P.plan) F.plan = P.plan;
+    PB.fix.log('Imported from a ChatGPT summary');
+  }
+  const dup = new Set(s.txns.map(t => t.date + '|' + t.desc + '|' + t.amount));
+  P.txns.forEach(t => { const k = t.date + '|' + t.desc + '|' + t.amount; if (dup.has(k)) return; dup.add(k); const a = t.acct ? find(t.acct) : s.accounts[0]; s.txns.push({ id: uid(), date: t.date, desc: t.desc, amount: t.amount, cat: t.cat, acct: a ? a.id : null }); });
+  s.txns.sort((x, y) => y.date.localeCompare(x.date));
+  Object.assign(s.budgets, P.budgets);
+  P.goals.forEach(g => { if (!s.goals.some(x => key(x.name) === key(g.name))) s.goals.push({ id: uid(), ...g }); });
+  P.scores.forEach(x => { if (!s.credit.history.some(h => h.date === x.date)) s.credit.history.push(x); }); s.credit.history.sort((a, b) => a.date.localeCompare(b.date));
+  Object.assign(s.credit, P.credit);
+  s.sample = false; PB.save();
+}
+
+const copy = async t => { try { await navigator.clipboard.writeText(t); return true; } catch (e) { const a = document.createElement('textarea'); a.value = t; document.body.appendChild(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok; } };
+
+views.import = () => {
+  const P = st.parsed;
+  const sampleNow = S().sample;
+  const prev = P ? `<div class="card" style="margin-top:14px"><h3>Preview</h3>
+    <div class="tools" style="margin-bottom:10px">${counts(P).map(([n, c]) => `<span class="pill">${c} ${n}</span>`).join('') || '<span class="note">Nothing usable found.</span>'}</div>
+    ${P.w.length ? `<div class="banner"><span><b>Check these:</b><br>${P.w.slice(0, 8).map(esc).join('<br>')}</span></div>` : ''}
+    <p class="note">Numbers from a chat summary can be wrong or out of date. Compare them with your statements. Offers come in as <b>received</b>, never accepted, and payments are never imported, so nothing is marked paid or agreed for you.</p>
+    ${sampleNow ? '<p class="note">The sample data will be replaced.</p>' : `<label for="imp_mode">How to bring it in</label><select id="imp_mode"><option value="add" ${st.mode === 'add' ? 'selected' : ''}>Add to what I have (matches accounts by name)</option><option value="replace" ${st.mode === 'replace' ? 'selected' : ''}>Replace everything with this</option></select>`}
+    <div class="acts"><button class="btn ghost" data-act="impReset">Start over</button><button class="btn mint" data-act="impApply" ${counts(P).length ? '' : 'disabled'}>Import</button></div></div>` : '';
+  const done = st.done ? `<div class="banner info" style="margin-top:14px"><span><b>Imported.</b> ${esc(st.done)}</span><span class="tools"><button class="btn" data-go="overview">Home</button><button class="btn ghost" data-go="fix">Fix</button></span></div>` : '';
+  return `<div class="pagehead"><div><h1>Import</h1><div class="sub">Bring in what you already have. It stays on your device.</div></div></div>${done}
+  <div class="card"><h3>From ChatGPT</h3>
+    <p style="margin:0 0 14px">I can't see your ChatGPT account, and you shouldn't give me access to it. Instead, you ask ChatGPT to summarize what it already knows in a fixed format, and paste the result here. It never passes through me.</p>
+    <p><span class="stepn">1</span><b>Copy this prompt</b></p><div class="codebox" id="imp_prompt">${esc(PROMPT)}</div>
+    <div class="tools" style="margin:10px 0 16px"><button class="btn mint" data-act="impCopy">${st.copied ? 'Copied' : 'Copy prompt'}</button></div>
+    <p><span class="stepn">2</span><b>Paste it into the ChatGPT chat that has your numbers</b>, then copy its reply.</p>
+    <p><span class="stepn">3</span><b>Paste the reply here</b></p>
+    <textarea id="imp_txt" rows="7" placeholder='{ "pocketbook_import": 1, ... }' aria-label="ChatGPT reply">${esc(st.text)}</textarea>
+    ${st.error ? `<p class="neg" role="alert" style="margin:8px 0 0">${esc(st.error)}</p>` : ''}
+    <div class="tools" style="margin-top:10px"><button class="btn" data-act="impPreview">Preview</button><label class="btn ghost" style="margin:0;cursor:pointer">Or choose a .json file<input id="imp_file" type="file" accept=".json,.txt,application/json" hidden></label></div>
+  </div>${prev}
+  <div class="card" style="margin-top:14px"><h3>Bank export (CSV)</h3><p style="margin:0 0 12px">Download transactions from your bank as a CSV with date, description and amount columns.</p><button class="btn ghost" data-act="importCsv">Choose a CSV</button></div>
+  <p class="note" style="margin-top:12px">Don't paste real account numbers, SSNs or passwords anywhere in this process. Pocketbook only needs lender names and the last 4 digits.</p>`;
+};
+
+const render = () => PB.render();
+const bind = () => {
+  const t = document.getElementById('imp_txt'); if (t) t.oninput = e => { st.text = e.target.value; };
+  const m = document.getElementById('imp_mode'); if (m) m.onchange = e => { st.mode = e.target.value; };
+  const f = document.getElementById('imp_file'); if (f) f.onchange = () => { const r = new FileReader(); r.onload = () => { st.text = String(r.result); actions.impPreview(); }; if (f.files[0]) r.readAsText(f.files[0]); };
+};
+PB.afterRender = () => { if (PB.ui.tab === 'import') bind(); };
+
+actions.impCopy = async () => { await copy(PROMPT); st.copied = true; render(); setTimeout(() => { st.copied = false; if (PB.ui.tab === 'import') render(); }, 2500); };
+actions.impPreview = () => {
+  const t = document.getElementById('imp_txt'); if (t) st.text = t.value;
+  st.done = null;
+  try { st.parsed = plan(parse(st.text)); st.error = ''; if (!counts(st.parsed).length) st.error = 'I read the JSON but found nothing I can import. Check that it follows the format.'; }
+  catch (e) { st.parsed = null; st.error = e.message; }
+  render();
+};
+actions.impReset = () => { st.text = ''; st.parsed = null; st.error = ''; st.done = null; render(); };
+actions.impApply = () => {
+  if (!st.parsed) return;
+  const replace = S().sample || st.mode === 'replace';
+  if (replace && !S().sample && !confirm('Replace everything currently in Pocketbook with this import?')) return;
+  const c = counts(st.parsed).map(([n, k]) => k + ' ' + n).join(', ');
+  apply(st.parsed, replace);
+  st.done = c + '.'; st.parsed = null; st.text = ''; st.error = '';
+  render(); scrollTo(0, 0);
+};
+PB.importTools = { parse, plan, counts, apply, PROMPT };
+})();
