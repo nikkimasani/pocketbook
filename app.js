@@ -226,6 +226,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) actions[a.dataset.act](a);
 });
+window.PB = { S: () => S, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, TABS, dlg, form, go };
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();
