@@ -170,6 +170,10 @@ function landing() {
   g2.querySelector('#lp_up').onclick = () => signInScreen('up'); g2.querySelector('#lp_in').onclick = () => signInScreen('in');
 }
 
+PB.fn = async (name, body) => {
+  const r = await fetch(URL_ + '/functions/v1/' + name, { method: 'POST', headers: { apikey: KEY_, Authorization: 'Bearer ' + await token(), 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || j.message || 'Request failed'); return j;
+};
 PB.lock = lock; PB.signOut = signOut;
 // ---------- start ----------
 showGate('<div style="min-height:100vh;display:grid;place-items:center"><span class="mark"></span></div>', true);
