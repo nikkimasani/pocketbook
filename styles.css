@@ -7,7 +7,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 var(--sans);
 button{font-family:inherit;color:inherit}
 svg text{font-family:inherit}
 /* layout */
-.shell{width:100%;max-width:960px;margin:0 auto;padding:0 var(--pad) calc(96px + env(safe-area-inset-bottom))}
+.shell{overflow-x:clip;width:100%;max-width:960px;margin:0 auto;padding:0 var(--pad) calc(96px + env(safe-area-inset-bottom))}
 .top{display:flex;align-items:center;gap:14px;height:60px;position:sticky;top:0;z-index:6;background:var(--bg);border-bottom:1px solid transparent}
 .brand{font-weight:800;font-size:18px;display:flex;align-items:center;gap:10px;letter-spacing:-.03em;color:var(--text)}
 .mark{width:28px;height:28px;border-radius:9px;background:var(--mint);display:inline-block;position:relative;flex:none}
@@ -48,6 +48,7 @@ h1{font-size:26px}h2{font-size:18px}h3{font-size:15px}
 .grid{display:grid;gap:12px}
 .g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:700px){.g2{grid-template-columns:1fr}}
+.card,.grid>*,#view>*{min-width:0}
 .card{background:var(--s1);border:1px solid var(--line);border-radius:var(--r);padding:18px}
 .card h3{margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
 .card+.card,.card+.grid,.grid+.card{margin-top:12px}
