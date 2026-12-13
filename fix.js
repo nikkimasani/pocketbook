@@ -108,12 +108,11 @@ function fixHome() {
   let due7 = 0, unk = 0, sub = 0, post = 0;
   debts().forEach(a => { const o = curObl(a.id); if (!o) return; const ps = payState(o), d = dayDiff(o.due); if (ps === 'submitted') sub++; if (ps === 'posted') post++; if (ps !== 'posted' && d <= 7 && d >= -30) { const n = needed(o); if (n == null) unk++; else due7 += n; } });
   const g = ['attn', 'wait', 'prog', 'done'].map(b => { const l = all.filter(i => i.bucket === b); return l.length ? `<h2 style="margin:18px 0 10px">${BUCKET[b]} <span class="sub">(${l.length})</span></h2>${l.map(issueCard).join('')}` : ''; }).join('');
-  return `<div class="grid g3"><div class="card"><h3>Urgent items</h3><div class="big num ${urgent ? 'neg' : ''}" style="font-size:28px">${urgent}</div></div>
-  <div class="card"><h3>Due in 7 days</h3><div class="big num" style="font-size:28px">${money(due7, 2)}</div>${unk ? `<div class="note">${unk} amount${unk > 1 ? 's' : ''} unknown</div>` : ''}</div>
-  <div class="card"><h3>Arrangements</h3><div class="big num" style="font-size:28px">${accepted}<span class="sub"> accepted</span></div><div class="note">${waiting} offer${waiting === 1 ? '' : 's'} awaiting your review · ${sub} submitted, ${post} posted</div></div></div>
-  <div class="note" style="margin:10px 0">Offers you have not accepted never count as savings or cash. Submitted payments do not make an account current until they post.</div>
-  ${g || '<div class="card empty">Nothing needs attention. Add your card and loan details on the Accounts tab, then open them here.</div>'}
-  <div class="card" style="margin-top:14px"><h3>Debt accounts</h3>${debts().map(a => { const st = (a.fx && a.fx.status) || 'current'; return `<div class="row"><div class="l"><b>${esc(a.name)}</b><span>${STAT[st]} · ${money(a.balance, 2)} owed</span></div><button class="btn ghost" data-act="fxOpen" data-id="${a.id}">Open</button></div>`; }).join('') || '<div class="empty">No cards or loans yet. Add them on the Accounts tab.</div>'}</div>`;
+  return `<div class="kpis"><div class="kpi ${urgent ? 'hot' : ''}" style="cursor:default"><span>Urgent</span><b class="num">${urgent}</b></div>
+  <div class="kpi" style="cursor:default"><span>Due in 7 days</span><b class="num">${money(due7)}</b>${unk ? `<span style="margin:4px 0 0">${unk} unknown</span>` : ''}</div>
+  <div class="kpi" style="cursor:default"><span>Offers</span><b class="num">${waiting}</b>${accepted ? `<span style="margin:4px 0 0">${accepted} accepted</span>` : ''}</div></div>
+  ${g || '<div class="card empty">Nothing needs attention.</div>'}
+  <div class="card" style="margin-top:14px"><h3>Debt accounts</h3>${debts().map(a => { const st = (a.fx && a.fx.status) || 'current'; return `<div class="row"><div class="l"><b>${esc(a.name)}</b><span>${STAT[st]} · ${money(a.balance, 2)} owed</span></div><button class="btn ghost" data-act="fxOpen" data-id="${a.id}">Open</button></div>`; }).join('') || '<div class="empty">No cards or loans yet.</div>'}</div>`;
 }
 function accountScreen(a) {
   const fx = a.fx || {}, cs = findCase(a.id), ob = curObl(a.id), st = fx.status || 'current';
@@ -122,7 +121,6 @@ function accountScreen(a) {
   const offers = cs ? cs.offers : [];
   return `<div class="pagehead"><div><button class="link" data-act="fxBack">← Back to Fix</button><h1>${esc(a.name)}</h1><div class="sub">${STAT[st]}${fx.asOf ? ' · reported ' + fmtD(fx.asOf) : ''}${fx.verified ? ' · identity verified' : ''}</div></div><button class="btn ghost" data-act="fxEditDebt" data-id="${a.id}">Edit details</button></div>
   <div class="facts">${facts.map(([k, v]) => `<div class="fact"><span>${k}</span><b class="num">${v}</b></div>`).join('')}</div>
-  <p class="note">These are separate facts. A bureau balance can be weeks old, and a one-cycle payment never becomes the new minimum.</p>
   <div class="tools" style="margin:12px 0"><button class="btn" data-act="fxAddObl" data-id="${a.id}">Add amount due</button><button class="btn" data-act="fxLogPay" data-id="${a.id}">Log a payment</button><button class="btn ghost" data-act="fxEvent" data-id="${a.id}">Log a contact</button><button class="btn ghost" data-act="fxAddOffer" data-id="${a.id}">Add an offer</button><button class="btn ghost" data-act="fxDraft" data-id="${a.id}">Draft a message</button></div>
   <div class="grid g2"><div class="card"><h3>Timeline</h3><div class="tl">${cs && cs.events.length ? cs.events.slice().sort((x, y) => y.date.localeCompare(x.date)).map(e => `<div><b>${esc(e.type.replace(/_/g, ' '))}</b> <span class="sub">${fmtD(e.date)}</span><br><span class="note">${esc(e.note || '')}</span></div>`).join('') : '<div class="empty" style="padding:0">No contact logged.</div>'}</div></div>
   <div class="card"><h3>Offers</h3>${offers.map(offerBlock).join('') || '<div class="empty">No offers yet.</div>'}</div></div>
@@ -139,7 +137,7 @@ function planView() {
   const c = planCalc(p), m = x => money(x / 100, 2), w = x => money(x / 400, 2);
   const rows = [['Essentials', c.parts.essentials], ['Emergency reserve', c.parts.reserve], ['Debt payments (all required + extra)', c.parts.debt], ['Job-loss safety fund', c.parts.safety], [c.left < 0 ? 'Shortfall' : 'Unallocated cushion', c.left]];
   return `${p.confirmed ? '' : '<div class="banner"><span>Provisional plan. Card minimums and the cash you have on hand are not confirmed, so none of this is spendable money yet.</span></div>'}
-  <div class="grid g3"><div class="card"><h3>Four paychecks</h3><div class="big num" style="font-size:26px">${m(c.inc4)}</div><div class="note">Conservative monthly baseline</div></div><div class="card"><h3>Per year</h3><div class="big num" style="font-size:26px">${m(c.annual)}</div><div class="note">52 checks</div></div><div class="card"><h3>Average month</h3><div class="big num" style="font-size:26px">${m(c.avg)}</div><div class="note">Shown separately, not budgeted</div></div></div>
+  <div class="grid g3"><div class="card"><h3>Four paychecks</h3><div class="big num" style="font-size:26px">${m(c.inc4)}</div></div><div class="card"><h3>Per year</h3><div class="big num" style="font-size:26px">${m(c.annual)}</div><div class="note">52 checks</div></div><div class="card"><h3>Average month</h3><div class="big num" style="font-size:26px">${m(c.avg)}</div><div class="note">Shown separately, not budgeted</div></div></div>
   <div class="card" style="margin-top:14px"><h3>Allocation <button class="link" data-act="fxPlan">Edit</button></h3>${rows.map(([k, v]) => `<div class="row"><div class="l"><b>${k}</b></div><span class="num ${v < 0 ? 'neg' : ''}">${m(v)} a month · ${w(v)} a week</span></div>`).join('')}<div class="row"><div class="l"><b>Total weekly pay</b></div><span class="num">${m(c.weeklyIncome)}</span></div><p class="note">The debt amount counts every required payment, not only extra principal. A five-paycheck month adds one more paycheck, and it depends on you still being paid, so pick a target for it.</p></div>${cal}`;
 }
 function compareView() {
@@ -149,13 +147,13 @@ function compareView() {
   return `<div class="card"><div class="scroll"><table class="cmp"><tbody>${rows.map(([k, fn]) => `<tr><th scope="row">${k}</th>${all.map(x => `<td>${esc(String(fn(x)))}</td>`).join('')}</tr>`).join('')}</tbody></table></div><p class="note">The installment total is not the payoff amount. Unknown stays unknown. This is a side-by-side, not a ranking. Settlement can have credit, legal and tax effects, so get qualified advice first.</p></div>`;
 }
 function logView() { return `<div class="card"><h3>Activity</h3>${F().audit.map(e => `<div class="row"><div class="l"><b>${esc(e.m)}</b><span>${new Date(e.ts).toLocaleString()}</span></div></div>`).join('') || '<div class="empty">Nothing yet.</div>'}</div>`; }
-function settingsView() { return `<div class="card"><h3>Privacy</h3><p>Everything in Fix is stored in this browser only. Nothing is uploaded, and no messages, payments or enrollments are sent from here.</p><p class="note">Keep real account details out of screenshots and shared files. Use the export for your own records.</p><div class="tools"><button class="btn" data-act="fxExport">Export my Fix data</button><button class="btn ghost" data-act="fxWipe">Delete all Fix data</button></div></div>`; }
+function settingsView() { return `<div class="card"><h3>Privacy</h3><div class="tools"><button class="btn" data-act="fxExport">Export my Fix data</button><button class="btn ghost" data-act="fxWipe">Delete all Fix data</button></div></div>`; }
 
 views.fix = () => {
   seed();
   if (ui.fixAcct) { const a = acct(ui.fixAcct); if (a) return accountScreen(a); ui.fixAcct = null; }
   const k = ui.fixSub || 'issues';
-  return `<div class="pagehead"><div><h1>Fix</h1><div class="sub">Find what is wrong, plan the fix, track what you did</div></div></div>${chips()}${k === 'issues' ? fixHome() : k === 'plan' ? planView() : k === 'offers' ? compareView() : k === 'log' ? logView() : settingsView()}`;
+  return `<div class="pagehead"><div><h1>Fix</h1></div></div>${chips()}${k === 'issues' ? fixHome() : k === 'plan' ? planView() : k === 'offers' ? compareView() : k === 'log' ? logView() : settingsView()}`;
 };
 
 // ---------- actions ----------
@@ -177,7 +175,7 @@ A.fxExport = () => { const b = new Blob([JSON.stringify({ exported: new Date().t
 A.fxWipe = () => { if (!confirm('Delete all Fix data on this device?')) return; delete S().fix; debts().forEach(a => delete a.fx); done(); };
 A.fxDraft = el => {
   const a = acct(el.dataset.id), cs = findCase(a.id), acc = cs && cs.offers.find(o => o.state === 'accepted');
-  form.innerHTML = `<h2>Draft a message</h2><p class="note">A starting point you edit and send yourself. Only include facts that are true.</p>
+  form.innerHTML = `<h2>Draft a message</h2>
   <label for="d_kind">Kind</label><select id="d_kind"><option value="initial">Ask for hardship help</option><option value="escalate">After a decline: ask for manual review</option><option value="followup">Before an arrangement ends</option></select>
   <label class="chk"><input type="checkbox" id="d_good"> I have a history of on-time payments</label>
   <label class="chk"><input type="checkbox" id="d_pay" checked> Ask for an affordable payment</label>

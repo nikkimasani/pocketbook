@@ -59,16 +59,16 @@ function utilization() {
 function creditFactors() {
   const u = utilization(); const f = [];
   const g = (v, cuts) => { for (let i = 0; i < cuts.length; i++) if (v <= cuts[i]) return 'ABCD'[i]; return 'F'; };
-  f.push({ n: 'Card utilization', w: 'High impact', v: u.pct == null ? '–' : u.pct.toFixed(0) + '%', g: u.pct == null ? '–' : g(u.pct, [9, 29, 49, 74]), t: u.pct == null ? 'Add a credit card with a limit' : `${u.pct.toFixed(0)}% of ${money(u.lim)} used. Under 30% is solid; under 10% is best.` });
+  f.push({ n: 'Card utilization', w: 'High', v: u.pct == null ? '–' : u.pct.toFixed(0) + '%', g: u.pct == null ? '–' : g(u.pct, [9, 29, 49, 74]), t: u.pct == null ? 'No card with a limit yet' : `${u.pct.toFixed(0)}% of ${money(u.lim)} used` });
   const m = S.credit.missed;
-  f.push({ n: 'Payment history', w: 'High impact', v: m === 0 ? '100%' : m + ' late', g: m === 0 ? 'A' : m === 1 ? 'C' : m <= 3 ? 'D' : 'F', t: m === 0 ? 'No missed payments recorded.' : `${m} late payment${m > 1 ? 's' : ''} recorded. On-time payments from here forward help most.` });
+  f.push({ n: 'Payment history', w: 'High', v: m === 0 ? '100%' : m + ' late', g: m === 0 ? 'A' : m === 1 ? 'C' : m <= 3 ? 'D' : 'F', t: m === 0 ? 'No missed payments' : `${m} late payment${m > 1 ? 's' : ''} recorded` });
   const yrs = S.accounts.filter(a => a.opened).map(a => new Date().getFullYear() - a.opened);
   const age = yrs.length ? Math.max(...yrs) : null;
-  f.push({ n: 'Account age', w: 'Medium impact', v: age == null ? '–' : age + ' yrs', g: age == null ? '–' : age >= 7 ? 'A' : age >= 4 ? 'B' : age >= 2 ? 'C' : 'D', t: age == null ? 'Add an opening year to an account' : `Oldest account is about ${age} years old. Keep it open.` });
+  f.push({ n: 'Account age', w: 'Medium', v: age == null ? '–' : age + ' yrs', g: age == null ? '–' : age >= 7 ? 'A' : age >= 4 ? 'B' : age >= 2 ? 'C' : 'D', t: age == null ? 'No opening year set' : `Oldest account about ${age} years` });
   const types = new Set(S.accounts.filter(isDebt).map(a => a.type)).size;
-  f.push({ n: 'Credit mix', w: 'Low impact', v: String(types), g: types >= 2 ? 'A' : types === 1 ? 'C' : '–', t: types >= 2 ? 'You have both revolving and installment credit.' : 'A mix of cards and loans helps a little over time.' });
+  f.push({ n: 'Credit mix', w: 'Low', v: String(types), g: types >= 2 ? 'A' : types === 1 ? 'C' : '–', t: types >= 2 ? 'Cards and loans' : 'One type of credit' });
   const q = S.credit.inquiries;
-  f.push({ n: 'Hard inquiries', w: 'Low impact', v: String(q), g: q === 0 ? 'A' : q <= 2 ? 'B' : q <= 5 ? 'C' : 'D', t: `${q} hard inquir${q === 1 ? 'y' : 'ies'} in the last 2 years.` });
+  f.push({ n: 'Hard inquiries', w: 'Low', v: String(q), g: q === 0 ? 'A' : q <= 2 ? 'B' : q <= 5 ? 'C' : 'D', t: `${q} in the last 2 years` });
   return f;
 }
 const band = s => s >= 800 ? 'Exceptional' : s >= 740 ? 'Very good' : s >= 670 ? 'Good' : s >= 580 ? 'Fair' : 'Poor';
@@ -98,27 +98,27 @@ const IC = {
 const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${IC[n] || ''}"/></svg>`;
 
 // ---------- charts ----------
-const PAL = ['#0a8a58', '#36e29b', '#2c7be5', '#e5483d', '#a6e22e', '#c98a00', '#7b61ff', '#657069'];
+const PAL = ['#36e29b', '#1fa974', '#5aa2ff', '#ff6b5e', '#a6e22e', '#e8b339', '#9b87ff', '#8b9d93'];
 function donut(data) {
-  const tot = data.reduce((s, d) => s + d.v, 0); if (!tot) return '<div class="empty">No spending yet this month.</div>';
+  const tot = data.reduce((s, d) => s + d.v, 0); if (!tot) return '<div class="empty">No spending yet.</div>';
   let a0 = -Math.PI / 2, paths = '', leg = '';
   data.forEach((d, i) => {
     const a1 = a0 + d.v / tot * Math.PI * 2, r = 72, ri = 50, c = 90, big = a1 - a0 > Math.PI ? 1 : 0;
     const p = (a, rr) => [c + rr * Math.cos(a), c + rr * Math.sin(a)].map(n => n.toFixed(2)).join(' ');
     const full = d.v / tot > .999, col = PAL[i % 8];
     paths += full ? `<circle cx="90" cy="90" r="61" fill="none" stroke="${col}" stroke-width="22"/>` :
-      `<path d="M${p(a0, r)} A${r} ${r} 0 ${big} 1 ${p(a1, r)} L${p(a1, ri)} A${ri} ${ri} 0 ${big} 0 ${p(a0, ri)}Z" fill="${col}" stroke="#fff" stroke-width="2"/>`;
+      `<path d="M${p(a0, r)} A${r} ${r} 0 ${big} 1 ${p(a1, r)} L${p(a1, ri)} A${ri} ${ri} 0 ${big} 0 ${p(a0, ri)}Z" fill="${col}" stroke="#0f1613" stroke-width="2"/>`;
     leg += `<div class="row"><div class="l"><b><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${col};margin-right:8px"></span>${esc(d.k)}</b></div><span class="num">${money(d.v)}</span></div>`;
     a0 = a1;
   });
-  return `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 180 180" width="170" height="170">${paths}<text x="90" y="87" text-anchor="middle" font-size="11" fill="#657069">spent</text><text x="90" y="106" text-anchor="middle" font-size="16" font-weight="800" fill="#0c1210">${money(tot)}</text></svg><div style="flex:1;min-width:160px">${leg}</div></div>`;
+  return `<div style="display:flex;gap:18px;align-items:center;flex-wrap:wrap"><svg viewBox="0 0 180 180" width="170" height="170">${paths}<text x="90" y="87" text-anchor="middle" font-size="11" fill="#8b9d93">spent</text><text x="90" y="106" text-anchor="middle" font-size="16" font-weight="800" fill="#eef3f0">${money(tot)}</text></svg><div style="flex:1;min-width:160px">${leg}</div></div>`;
 }
 function trend(pts, dark) {
-  if (pts.length < 2) return '<div class="empty">Add your score each month to see a trend.</div>';
+  if (pts.length < 2) return '<div class="empty">Log two scores to see a trend.</div>';
   const W = 520, H = 170, p = 30, lo = Math.min(...pts.map(x => x.score)) - 15, hi = Math.max(...pts.map(x => x.score)) + 15;
   const X = i => p + i * (W - p * 2) / (pts.length - 1), Y = v => H - p - (v - lo) / (hi - lo) * (H - p * 2);
   const d = pts.map((x, i) => (i ? 'L' : 'M') + X(i).toFixed(1) + ' ' + Y(x.score).toFixed(1)).join(' ');
-  const line = dark ? '#36e29b' : '#0a8a58', txt = dark ? '#fff' : '#0c1210', bg = dark ? '#0c1210' : '#fff';
+  const line = '#36e29b', txt = '#eef3f0', bg = '#0f1613';
   const dots = pts.map((x, i) => `<circle cx="${X(i)}" cy="${Y(x.score)}" r="5" fill="${bg}" stroke="${line}" stroke-width="2.5"/><text x="${X(i)}" y="${Y(x.score) - 12}" text-anchor="middle" font-size="12" font-weight="700" fill="${txt}">${x.score}</text>`).join('');
   return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Score history"><path d="${d}" fill="none" stroke="${line}" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
 }
@@ -127,9 +127,9 @@ function gauge(score, dark, delta) {
   const P = t => { const a = t * Math.PI / 180; return [cx + r * Math.sin(a), cy - r * Math.cos(a)]; };
   const arc = (t0, t1) => { const [x0, y0] = P(t0), [x1, y1] = P(t1); return `M${x0.toFixed(1)} ${y0.toFixed(1)} A${r} ${r} 0 ${t1 - t0 > 180 ? 1 : 0} 1 ${x1.toFixed(1)} ${y1.toFixed(1)}`; };
   const f = Math.max(0, Math.min(1, (score - 300) / 550)), te = S0 + (S1 - S0) * f, [dx, dy] = P(te);
-  const track = dark ? '#26332d' : '#e1e6e3', fg = dark ? '#36e29b' : '#1fcf8a', ink = dark ? '#fff' : '#0c1210', mute = dark ? '#9db0a6' : '#657069';
+  const track = '#26332d', fg = '#36e29b', ink = '#eef3f0', mute = '#8b9d93';
   const dl = delta ? `<text x="${cx}" y="${cy - 40}" text-anchor="middle" font-size="13" font-weight="700" fill="${delta > 0 ? fg : '#ff7a70'}">${delta > 0 ? '▲' : '▼'} ${Math.abs(delta)} pts</text>` : '';
-  return `<svg class="gauge" viewBox="0 0 240 190" role="img" aria-label="Credit score ${score}, ${band(score)}"><path d="${arc(S0, S1)}" fill="none" stroke="${track}" stroke-width="13" stroke-linecap="round"/><path d="${arc(S0, Math.max(S0 + .1, te))}" fill="none" stroke="${fg}" stroke-width="13" stroke-linecap="round"/><circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="9" fill="${dark ? '#0c1210' : '#fff'}" stroke="${fg}" stroke-width="5"/>${dl}<text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="54" font-weight="800" letter-spacing="-2" fill="${ink}">${score}</text><text x="${cx}" y="${cy + 38}" text-anchor="middle" font-size="14" font-weight="600" fill="${mute}">${band(score)}</text></svg>`;
+  return `<svg class="gauge" viewBox="0 0 240 190" role="img" aria-label="Credit score ${score}, ${band(score)}"><path d="${arc(S0, S1)}" fill="none" stroke="${track}" stroke-width="13" stroke-linecap="round"/><path d="${arc(S0, Math.max(S0 + .1, te))}" fill="none" stroke="${fg}" stroke-width="13" stroke-linecap="round"/><circle cx="${dx.toFixed(1)}" cy="${dy.toFixed(1)}" r="9" fill="#0b1210" stroke="${fg}" stroke-width="5"/>${dl}<text x="${cx}" y="${cy + 14}" text-anchor="middle" font-size="54" font-weight="800" letter-spacing="-2" fill="${ink}">${score}</text><text x="${cx}" y="${cy + 38}" text-anchor="middle" font-size="14" font-weight="600" fill="${mute}">${band(score)}</text></svg>`;
 }
 const dots3 = w => { const n = /High/.test(w) ? 3 : /Medium/.test(w) ? 2 : 1; return `<span class="dots">${[0, 1, 2].map(i => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</span>`; };
 
@@ -141,29 +141,20 @@ const views = {
     const h = S.credit.history, last = h[h.length - 1], prev = h[h.length - 2], delta = last && prev ? last.score - prev.score : 0;
     const data = Object.entries(sp).map(([k, v]) => ({ k, v })).sort((a, b) => b.v - a.v);
     const assets = S.accounts.filter(a => !isDebt(a)).reduce((s, a) => s + a.balance, 0), debts = S.accounts.filter(isDebt).reduce((s, a) => s + a.balance, 0), nw = assets - debts;
-    const su = window.PB && PB.setup ? PB.setup() : null, fs = window.PB && PB.fixSummary ? PB.fixSummary() : null;
-    const quick = [['accounts', 'Accounts'], ['money', 'Money'], ['budgets', 'Budgets'], ['credit', 'Credit'], ['fix', 'Fix'], ['import', 'Import'], ['guide', 'Guide'], ['_lock', 'Lock']];
-    const tiles = creditFactors().map(x => `<button class="tile" data-go="credit"><span class="i">${ic('credit', 18)}</span><span class="t">${x.n}</span><span><span class="v">${esc(x.v)}</span><span class="imp">${dots3(x.w)}${x.w}</span></span></button>`).join('');
-    const fixTiles = fs ? `<button class="tile coral" data-go="fix"><span class="i">${ic('fix', 18)}</span><span class="t">Urgent items</span><span class="v">${fs.urgent}</span></button><button class="tile blue" data-go="fix"><span class="i">${ic('clock', 18)}</span><span class="t">Due in 7 days</span><span class="v">${money(fs.due7)}</span></button><button class="tile lime" data-go="fix"><span class="i">${ic('check', 18)}</span><span class="t">Offers to review</span><span class="v">${fs.offers}</span></button>` : '';
-    return `${S.sample ? `<div class="banner"><span>You're looking at sample numbers. Start fresh, or import yours.</span><span class="tools"><button class="btn" data-act="clear">Start fresh</button><button class="btn ghost" data-go="import">Import</button></span></div>` : ''}
-    ${su && su.done < su.total ? `<div class="banner info" role="button" data-go="guide" style="cursor:pointer"><span><b>Finish setting up</b> · ${su.done} of ${su.total} done</span><span class="link">Open guide</span></div>` : ''}
-    <div class="card dk" style="padding:20px"><div class="tools" style="justify-content:space-between"><h3>Credit health</h3>${last ? `<span class="chip">${band(last.score)}</span>` : ''}</div>
-      ${last ? gauge(last.score, true, delta) : `<div class="empty" style="color:#9db0a6">Log the score from your bank or card app to see it here.<div style="margin-top:12px"><button class="btn mint" data-go="credit">Add score</button></div></div>`}
+    const fs = window.PB && PB.fixSummary ? PB.fixSummary() : null;
+    return `${S.sample ? `<div class="banner"><span>Sample data</span><span class="tools"><button class="btn" data-act="clear">Clear</button><button class="btn ghost" data-go="import">Import</button></span></div>` : ''}
+    <div class="card hero"><div class="tools" style="justify-content:space-between"><h3 style="margin:0">Credit</h3>${last ? `<span class="chip">${band(last.score)}</span>` : ''}</div>
+      ${last ? gauge(last.score, true, delta) : `<div class="empty">No score yet<div style="margin-top:12px"><button class="btn" data-go="credit">Add score</button></div></div>`}
       <div class="stat2"><div><span>Net worth</span><b class="num ${nw < 0 ? 'neg' : ''}">${money(nw)}</b></div><div><span>Total debt</span><b class="num">${money(debts)}</b></div></div></div>
-    <div class="qgrid" style="margin-top:14px">${quick.map(([k, n]) => `<button class="q" ${k === '_lock' ? 'data-act="lockNow"' : `data-go="${k}"`}><span class="c">${ic(k === '_lock' ? 'lock' : k)}</span>${n}</button>`).join('')}</div>
-    <div class="sec"><h2>What shapes your score</h2><button class="link" data-go="credit">See all</button></div><div class="hs">${tiles}</div>
-    <div class="sec"><h2>Fix</h2><button class="link" data-go="fix">Open</button></div>
-    ${fixTiles ? `<div class="hs">${fixTiles}</div>` : `<div class="card"><b>Working through debt?</b><p class="sub" style="margin:4px 0 12px">Fix ranks what needs attention, tracks arrangements and plans your paychecks.</p><button class="btn" data-go="fix">Open Fix</button></div>`}
-    <div class="sec"><h2>This month</h2></div>
-    <div class="grid g3"><div class="card"><div class="sub">Income</div><div class="big num pos" style="font-size:28px">${money(inc)}</div></div><div class="card"><div class="sub">Spent</div><div class="big num" style="font-size:28px">${money(spent)}</div></div><div class="card"><div class="sub">Left over</div><div class="big num ${inc - spent < 0 ? 'neg' : 'pos'}" style="font-size:28px">${money(inc - spent)}</div></div></div>
-    <div class="card" style="margin-top:14px"><h3>Where it went</h3>${donut(data)}</div>
-    ${h.length > 1 ? `<div class="card dk" style="margin-top:14px"><h3>Score history <button class="link" data-go="credit">Open</button></h3>${trend(h.slice(-8), true)}</div>` : ''}
-    <div class="card" style="margin-top:14px"><h3>Latest activity <button class="link" data-go="money">See all</button></h3>${S.txns.slice(0, 5).map(txnRow).join('') || '<div class="empty">No transactions yet.</div>'}</div>`;
+    ${fs ? `<div class="kpis" style="margin-top:12px"><button class="kpi ${fs.urgent ? 'hot' : ''}" data-go="fix"><span>Urgent</span><b class="num">${fs.urgent}</b></button><button class="kpi" data-go="fix"><span>Due in 7 days</span><b class="num">${money(fs.due7)}</b></button><button class="kpi" data-go="fix"><span>Offers</span><b class="num">${fs.offers}</b></button></div>` : ''}
+    <div class="card" style="margin-top:12px"><h3>This month</h3><div class="split"><div><span>Income</span><b class="num pos">${money(inc)}</b></div><div><span>Spent</span><b class="num">${money(spent)}</b></div><div><span>Left</span><b class="num ${inc - spent < 0 ? 'neg' : ''}">${money(inc - spent)}</b></div></div></div>
+    <div class="card"><h3>Spending</h3>${donut(data)}</div>
+    <div class="card"><h3>Activity <button class="link" data-go="money">See all</button></h3>${S.txns.slice(0, 5).map(txnRow).join('') || '<div class="empty">No transactions yet.</div>'}</div>`;
   },
   money() {
     const q = (ui.q || '').toLowerCase(), c = ui.cat || '';
     const list = S.txns.filter(t => (!q || t.desc.toLowerCase().includes(q)) && (!c || t.cat === c));
-    return `<div class="pagehead"><h1>Money</h1><div class="tools"><button class="btn mint" data-act="addTxn">${ic('plus', 16)} Add</button><button class="btn ghost" data-go="import">Import</button></div></div>
+    return `<div class="pagehead"><h1>Money</h1><div class="tools"><button class="btn" data-act="addTxn">Add</button></div></div>
     <div class="tools" style="margin-bottom:12px"><input id="q" placeholder="Search" value="${esc(ui.q || '')}" aria-label="Search"><select id="cf" aria-label="Category"><option value="">All categories</option>${CATS.map(x => `<option ${x === c ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     <div class="card">${list.slice(0, 200).map(txnRow).join('') || '<div class="empty">Nothing matches.</div>'}</div>`;
   },
@@ -174,31 +165,30 @@ const views = {
       return `<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="row" style="border:0;padding:0 0 8px"><div class="l"><b>${esc(k)}</b></div><span class="num ${s > lim ? 'neg' : ''}">${money(s)} of ${money(lim)}</span><button class="x" data-act="delBudget" data-k="${esc(k)}" aria-label="Remove">×</button></div><div class="bar ${cls}"><i style="width:${p}%"></i></div><div class="sub" style="margin-top:5px">${s > lim ? money(s - lim) + ' over' : money(lim - s) + ' left'}</div></div>`;
     }).join('');
     const goals = S.goals.map(g => { const p = Math.min(100, g.saved / g.target * 100); return `<div style="padding:12px 0;border-top:1px solid var(--line)"><div class="row" style="border:0;padding:0 0 8px"><div class="l"><b>${esc(g.name)}</b></div><span class="num">${money(g.saved)} of ${money(g.target)}</span><button class="x" data-act="delGoal" data-id="${g.id}" aria-label="Remove">×</button></div><div class="bar"><i style="width:${p}%"></i></div><div style="margin-top:8px"><button class="link" data-act="fundGoal" data-id="${g.id}">Add to goal</button></div></div>`; }).join('');
-    return `<div class="pagehead"><h1>Budgets</h1><div class="sub">${new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })}</div></div>
-    <div class="grid g2"><div class="card"><h3>Monthly limits <button class="link" data-act="addBudget">Add</button></h3>${rows || '<div class="empty">Set a limit for a category.</div>'}</div>
-    <div class="card"><h3>Goals <button class="link" data-act="addGoal">Add</button></h3>${goals || '<div class="empty">What are you saving toward?</div>'}</div></div>`;
+    return `<div class="pagehead"><h1>Budgets</h1><span class="sub">${new Date().toLocaleString('en-US', { month: 'short', year: 'numeric' })}</span></div>
+    <div class="grid g2"><div class="card"><h3>Limits <button class="link" data-act="addBudget">Add</button></h3>${rows || '<div class="empty">No limits yet.</div>'}</div>
+    <div class="card"><h3>Goals <button class="link" data-act="addGoal">Add</button></h3>${goals || '<div class="empty">No goals yet.</div>'}</div></div>`;
   },
   accounts() {
     const grp = (t, title) => { const l = S.accounts.filter(a => t.includes(a.type)); if (!l.length) return ''; return `<div class="card" style="margin-bottom:14px"><h3>${title}</h3>${l.map(a => `<div class="row"><span class="av" style="background:${isDebt(a) ? 'var(--clay2)' : 'var(--green2)'};color:${isDebt(a) ? 'var(--clay)' : 'var(--green)'}">${ic(isDebt(a) ? 'card' : 'accounts', 20)}</span><div class="l"><b>${esc(a.name)}</b><span>${a.type}${a.limit ? ' · limit ' + money(a.limit) : ''}${a.apr ? ' · ' + a.apr + '% APR' : ''}</span></div><span class="num ${isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="editAcct" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>`; };
-    return `<div class="pagehead"><h1>Accounts</h1><button class="btn mint" data-act="addAcct">${ic('plus', 16)} Add account</button></div>
+    return `<div class="pagehead"><h1>Accounts</h1><button class="btn" data-act="addAcct">Add</button></div>
     ${grp(['checking', 'savings', 'invest'], 'Cash and savings')}${grp(['credit'], 'Credit cards')}${grp(['loan'], 'Loans') || ''}
-    ${S.accounts.length ? '' : '<div class="card empty">No accounts yet.</div>'}
-    <p class="sub">Balances are entered by hand or imported. They are encrypted on your device before they are saved.</p>`;
+    ${S.accounts.length ? '' : '<div class="card empty">No accounts yet.</div>'}`;
   },
   credit() {
     const h = S.credit.history, last = h[h.length - 1], prev = h[h.length - 2], f = creditFactors(), u = utilization();
     const delta = last && prev ? last.score - prev.score : 0;
-    return `<div class="pagehead"><h1>Credit</h1><button class="btn mint" data-act="logScore">${ic('plus', 16)} Log score</button></div>
-    <div class="grid g2"><div class="card dk"><h3>Latest score</h3>${last ? gauge(last.score, true, delta) + `<div class="sub" style="text-align:center">${last.date}</div>` : '<div class="empty">Enter the score from your bank or card app.</div>'}</div>
-    <div class="card dk"><h3>History</h3>${trend(h.slice(-8), true)}</div></div>
-    <div class="sec"><h2>What shapes your score</h2><button class="link" data-act="creditFacts">Edit details</button></div>
-    <div class="card">${f.map(x => `<div class="factor"><div class="grade ${'AB'.includes(x.g) ? 'pos' : 'CDF'.includes(x.g) ? 'neg' : ''}">${x.g}</div><b>${x.n} <span class="sub">· ${x.w}</span></b><span class="sub" style="grid-column:2">${x.t}</span></div>`).join('')}</div>
-    <div class="card" style="margin-top:14px"><h3>Utilization what-if</h3>${u.pct == null ? '<div class="empty">Add a credit card with a limit first.</div>' : `<div class="sub">Pay down your cards and see where utilization lands.</div><label for="pay">Extra payment: <b id="payv">$0</b></label><input type="range" id="pay" min="0" max="${Math.round(u.bal)}" step="10" value="0"><div class="num" style="margin-top:8px">Utilization: <b id="payu">${u.pct.toFixed(0)}%</b></div>`}</div>
-    <p class="sub" style="margin-top:12px">Scores here are numbers you log yourself, and the grades are rough rules of thumb. They are not an official credit report. Get free reports at annualcreditreport.com.</p>`;
+    return `<div class="pagehead"><h1>Credit</h1><button class="btn" data-act="logScore">Log score</button></div>
+    <div class="grid g2"><div class="card hero"><h3>Score</h3>${last ? gauge(last.score, true, delta) + `<div class="sub" style="text-align:center">${last.date}</div>` : '<div class="empty">No score yet.</div>'}</div>
+    <div class="card"><h3>History</h3>${trend(h.slice(-8), true)}</div></div>
+    <div class="sec"><h2>Factors</h2><button class="link" data-act="creditFacts">Edit</button></div>
+    <div class="card">${f.map(x => `<div class="factor"><div class="grade ${'AB'.includes(x.g) ? 'pos' : 'CDF'.includes(x.g) ? 'neg' : ''}">${x.g}</div><b>${x.n} <span class="sub">· ${x.w} impact</span></b><span class="sub" style="grid-column:2">${x.t}</span></div>`).join('')}</div>
+    <div class="card" style="margin-top:14px"><h3>Utilization</h3>${u.pct == null ? '<div class="empty">Add a card with a limit.</div>' : `<label for="pay">Pay down <b id="payv">$0</b></label><input type="range" id="pay" min="0" max="${Math.round(u.bal)}" step="10" value="0"><div class="num" style="margin-top:8px">Utilization: <b id="payu">${u.pct.toFixed(0)}%</b></div>`}</div>`;
   },
 };
-const CATCOL = { Groceries: ['#dcf7ea', '#0a8a58'], Dining: ['#ffe9d6', '#c26a14'], Transport: ['#dcebff', '#2c7be5'], Home: ['#ece4ff', '#7b61ff'], Utilities: ['#fff3c9', '#a37400'], Health: ['#ffe0dc', '#e5483d'], Shopping: ['#f6e0f5', '#b6439f'], Fun: ['#e8f7c8', '#5c8a0a'], Travel: ['#d7f3f5', '#0f8a94'], Income: ['#36e29b', '#0c1210'], Other: ['#e8ece9', '#657069'] };
-function txnRow(t) { const a = acct(t.acct), c = CATCOL[t.cat] || CATCOL.Other; return `<div class="row"><span class="av" style="background:${c[0]};color:${c[1]}">${esc((t.desc || '?')[0].toUpperCase())}</span><div class="l"><b>${esc(t.desc)}</b><span>${t.date} · ${esc(t.cat)}${a ? ' · ' + esc(a.name) : ''}</span></div><span class="num ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : ''}${money(t.amount, 2)}</span><button class="x" data-act="delTxn" data-id="${t.id}" aria-label="Delete">×</button></div>`; }
+const CATCOL = { Groceries: ['rgba(54,226,155,.14)', '#36e29b'], Dining: ['rgba(255,170,90,.14)', '#ffaa5a'], Transport: ['rgba(90,162,255,.14)', '#5aa2ff'], Home: ['rgba(155,135,255,.14)', '#9b87ff'], Utilities: ['rgba(232,179,57,.14)', '#e8b339'], Health: ['rgba(255,107,94,.14)', '#ff6b5e'], Shopping: ['rgba(240,120,220,.14)', '#f078dc'], Fun: ['rgba(166,226,46,.14)', '#a6e22e'], Travel: ['rgba(80,210,220,.14)', '#50d2dc'], Income: ['#36e29b', '#070b09'], Other: ['rgba(255,255,255,.07)', '#8b9d93'] };
+const shortDate = d => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : t.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); };
+function txnRow(t) { const a = acct(t.acct), c = CATCOL[t.cat] || CATCOL.Other; return `<div class="row"><span class="av" style="background:${c[0]};color:${c[1]}">${esc((t.desc || '?')[0].toUpperCase())}</span><div class="l"><b>${esc(t.desc)}</b><span>${shortDate(t.date)} · ${esc(t.cat)}</span></div><span class="num ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : ''}${money(t.amount, 2)}</span><button class="x" data-act="delTxn" data-id="${t.id}" aria-label="Delete">×</button></div>`; }
 
 // ---------- shell ----------
 const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];

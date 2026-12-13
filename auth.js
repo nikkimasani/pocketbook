@@ -78,7 +78,7 @@ function mountBar() {
 function showGate(html, raw) {
   if (!gate) { gate = el('<div id="gate" role="dialog" aria-modal="true" aria-label="Pocketbook"></div>'); document.body.appendChild(gate); }
   gate.className = raw ? 'lp' : 'auth';
-  gate.innerHTML = raw ? html : `<div class="gate-card"><div class="brand"><span class="mark" style="background:#0c1210"></span>Pocketbook</div>${html}</div>`;
+  gate.innerHTML = raw ? html : `<div class="gate-card"><div class="brand"><span class="mark"></span>Pocketbook</div>${html}</div>`;
   const shell = document.querySelector('.shell'); shell.setAttribute('inert', ''); shell.style.visibility = 'hidden';
   ['tabbar', 'sheet'].forEach(id => { const n = document.getElementById(id); if (n) n.style.display = 'none'; });
   gate.scrollTop = 0; const f = raw ? null : gate.querySelector('input'); if (f) f.focus();
@@ -90,11 +90,11 @@ const busy = (btn, on, txt) => { btn.disabled = on; if (txt) btn.dataset.t = btn
 
 function signInScreen(mode = 'in', note = '') {
   const up = mode === 'up';
-  const g = showGate(`<h1>${up ? 'Create your account' : 'Sign in'}</h1><p class="note">Your numbers are encrypted on this device before they are saved. Nobody else can read them, including the app's host.</p>${note ? `<p class="okmsg">${note}</p>` : ''}
+  const g = showGate(`<h1>${up ? 'Create account' : 'Sign in'}</h1>${note ? `<p class="okmsg">${note}</p>` : ''}
   <form id="gf" autocomplete="on"><label for="g_e">Email</label><input id="g_e" type="email" autocomplete="username" required>
-  <label for="g_p">Account password</label><input id="g_p" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="${up ? 12 : 1}" required>${up ? '<p class="note">At least 12 characters.</p>' : ''}
+  <label for="g_p">Password</label><input id="g_p" type="password" autocomplete="${up ? 'new-password' : 'current-password'}" minlength="${up ? 12 : 1}" ${up ? 'placeholder="12+ characters"' : ''} required>
   <p class="err" role="alert"></p><button class="btn" id="g_go">${up ? 'Create account' : 'Sign in'}</button></form>
-  <p class="note">${up ? 'Already have one? <button class="link" id="g_sw">Sign in</button>' : 'New here? <button class="link" id="g_sw">Create an account</button>'} · <button class="link" id="g_bk">Back</button></p>`);
+  <p class="alt">${up ? 'Have an account? <button class="link" id="g_sw">Sign in</button>' : 'New here? <button class="link" id="g_sw">Create account</button>'} &nbsp;·&nbsp; <button class="link" id="g_bk" style="color:var(--mute)">Back</button></p>`);
   g.querySelector('#g_bk').onclick = landing;
   g.querySelector('#g_sw').onclick = () => signInScreen(up ? 'in' : 'up');
   g.querySelector('#gf').onsubmit = async e => {
@@ -104,7 +104,7 @@ function signInScreen(mode = 'in', note = '') {
       if (up) {
         const r = await api('/auth/v1/signup', { method: 'POST', body: { email: em, password: pw } });
         if (r && r.access_token) { keep(r); return vaultScreen(true); }
-        return signInScreen('in', 'Check your email for a confirmation link, then sign in here.');
+        return signInScreen('in', 'Confirm your email, then sign in.');
       }
       const s = await api('/auth/v1/token?grant_type=password', { method: 'POST', body: { email: em, password: pw } });
       keep(s); await vaultScreen();
@@ -116,12 +116,12 @@ async function vaultScreen(forceNew) {
   let row = null;
   try { row = forceNew ? null : await pull(); } catch (e) { return signInScreen('in', 'Could not reach the server. Try again.'); }
   const first = !row;
-  const g = showGate(`<h1>${first ? 'Set a vault passphrase' : 'Unlock your vault'}</h1>
-  <p class="note">${first ? 'This passphrase encrypts your data and is never sent anywhere. <b>If you forget it, your saved data cannot be recovered</b> (the Export button in Fix is your backup). Use something different from your account password.' : 'Enter the passphrase you chose when you set up this vault.'}</p>
-  <form id="gf"><label for="g_v">Vault passphrase</label><input id="g_v" type="password" autocomplete="off" minlength="${first ? 10 : 1}" required>
-  ${first ? '<label for="g_v2">Confirm passphrase</label><input id="g_v2" type="password" autocomplete="off" required><p class="note">At least 10 characters.</p>' : ''}
+  const g = showGate(`<h1>${first ? 'Create vault key' : 'Unlock'}</h1>
+  ${first ? '<p class="note" style="margin:6px 0 0">Encrypts your data on this device. If you lose it, your data cannot be recovered.</p>' : ''}
+  <form id="gf"><label for="g_v">${first ? 'Passphrase' : 'Vault passphrase'}</label><input id="g_v" type="password" autocomplete="off" minlength="${first ? 10 : 1}" required>
+  ${first ? '<label for="g_v2">Confirm</label><input id="g_v2" type="password" autocomplete="off" placeholder="10+ characters" required>' : ''}
   <p class="err" role="alert"></p><button class="btn" id="g_go">${first ? 'Create vault' : 'Unlock'}</button></form>
-  <p class="note"><button class="link" id="g_out">Sign out</button></p>`);
+  <p class="alt"><button class="link" id="g_out" style="color:var(--mute)">Sign out</button></p>`);
   g.querySelector('#g_out').onclick = signOut;
   g.querySelector('#gf').onsubmit = async e => {
     e.preventDefault(); const pass = g.querySelector('#g_v').value, btn = g.querySelector('#g_go'); msg('');
@@ -139,7 +139,7 @@ async function vaultScreen(forceNew) {
         try { localStorage.setItem(CACHE + '.' + session.uid, row.blob); } catch (x) {}
       }
       PB.setS(state); status = 'open'; hideGate(); mountBar(); setPill('Saved'); PB.render(); armIdle();
-    } catch (er) { cryptoKey = null; busy(btn, false); msg(first ? 'Could not create the vault: ' + er.message : 'Wrong passphrase.'); }
+    } catch (er) { cryptoKey = null; busy(btn, false); msg(first ? 'Could not create vault: ' + er.message : 'Wrong passphrase.'); }
   };
 }
 
@@ -160,24 +160,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 
 // ---------- landing ----------
 function landing() {
-  const g = PB.gauge(712, true, 3);
-  const feats = [['chart', 'See it all at once', 'Net worth, spending, accounts and your score on one calm home screen.'], ['credit', 'Watch your credit', 'Log your score, see the trend, and learn what is moving it.'], ['budgets', 'Budgets that stick', 'Monthly limits by category and savings goals with progress you can see.'], ['fix', 'A plan for tough debt', 'Fix ranks what to handle first, tracks arrangements and plans your paychecks.'], ['import', 'Bring your numbers', 'Import from a ChatGPT summary, a file or a bank CSV. No retyping.'], ['shield', 'Private by design', 'Encrypted on your device before it is saved. Only you hold the key.']];
-  const html = `<div class="lp"><div class="lp-nav"><div class="brand"><span class="mark"></span>Pocketbook</div><a class="hide" href="#features" data-lp="features">Features</a><a class="hide" href="#privacy" data-lp="privacy">Privacy</a><button class="btn out" id="lp_in" style="background:transparent;box-shadow:inset 0 0 0 1.5px #3a4b43">Sign in</button><button class="btn mint" id="lp_up">Get started</button></div>
-  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money, in <em>one calm place.</em></h1><p>Track spending, watch your credit and work through debt with a clear plan. Everything is encrypted on your device before it is saved.</p><div class="lp-cta"><button class="btn mint" id="lp_up2">Create your account</button><button class="btn out" id="lp_in2">Sign in</button></div></div>
-  <div class="lp-phone"><div class="lp-screen"><div class="card dk"><div class="sub" style="font-weight:700;color:#fff">Credit health</div>${g}<div class="stat2"><div><span>Net worth</span><b>$8,640</b></div><div><span>Total debt</span><b>$7,040</b></div></div></div></div></div></section></div>
-  <section class="lp-light" id="features"><div class="lp-wrap"><h2>Everything in one app, nothing you don't need.</h2><div class="sub" style="font-size:16px">Built for people who want to understand their money, not decode it.</div><div class="lp-feats">${feats.map(f => `<div class="lp-feat"><div class="c">${PB.ic(f[0])}</div><h3>${f[1]}</h3><p>${f[2]}</p></div>`).join('')}</div></div></section>
-  <section class="lp-dark"><div class="lp-wrap"><h2>Up and running in minutes</h2><div class="lp-steps"><div class="lp-step"><h3>Create an account</h3><p>Email and password. That is all we need.</p></div><div class="lp-step"><h3>Set your vault passphrase</h3><p>It locks your data. It never leaves your device.</p></div><div class="lp-step"><h3>Add or import your numbers</h3><p>Type them in, upload a CSV or paste a ChatGPT summary.</p></div></div></div></section>
-  <section class="lp-dark" id="privacy" style="padding-top:0"><div class="lp-wrap"><h2>Your data stays yours</h2><div class="lp-priv"><div><b>Encrypted before it leaves</b>Your numbers are scrambled in your browser with AES-256. The server only stores unreadable text.</div><div><b>You hold the key</b>The passphrase is never sent anywhere. We could not read your data even if we wanted to.</div><div><b>No bank logins</b>Pocketbook never asks for your bank passwords. You enter or import everything yourself.</div><div><b>Export or erase any time</b>Download a copy of your data or delete it whenever you like.</div></div></div></section>
-  <section class="lp-light"><div class="lp-wrap lp-faq"><h2>Questions</h2><details><summary>Does it connect to my bank?</summary><p>No. You add balances and transactions yourself, or import a file. That keeps your bank credentials out of the picture.</p></details><details><summary>What if I forget my passphrase?</summary><p>Because only you hold the key, saved data cannot be recovered without it. Export a backup from time to time.</p></details><details><summary>Is the credit score official?</summary><p>No. You log the score from your bank or card app. Pocketbook charts it and explains what shapes it.</p></details><details><summary>Is this financial advice?</summary><p>No. It is a personal tracking tool. For serious debt problems, a nonprofit credit counselor can help.</p></details></div></section>
-  <div class="lp-foot">Pocketbook is a personal tracking tool. It is not a bank, a credit bureau or financial advice.</div></div>`;
+  const feats = [['chart', 'Spending'], ['credit', 'Credit'], ['fix', 'Fix'], ['import', 'Import']];
+  const html = `<div class="lp"><div class="lp-nav"><div class="brand"><span class="mark"></span>Pocketbook</div><button class="btn ghost" id="lp_in">Sign in</button></div>
+  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money,<br><em>in one place.</em></h1><div class="lp-cta"><button class="btn" id="lp_up">Get started</button></div></div>
+  <div class="lp-phone"><div class="card hero"><div class="tools" style="justify-content:space-between"><h3 style="margin:0">Credit</h3><span class="chip">Good</span></div>${PB.gauge(712, true, 3)}<div class="stat2"><div><span>Net worth</span><b>$8,640</b></div><div><span>Total debt</span><b>$7,040</b></div></div></div></div></section>
+  <div class="lp-feats">${feats.map(f => `<div class="lp-feat">${PB.ic(f[0], 20)}${f[1]}</div>`).join('')}</div>
+  <div class="lp-foot">${PB.ic('lock', 14)} Encrypted on your device</div></div></div>`;
   const g2 = showGate(html, true);
-  const up = () => signInScreen('up'), inn = () => signInScreen('in');
-  g2.querySelector('#lp_up').onclick = up; g2.querySelector('#lp_up2').onclick = up; g2.querySelector('#lp_in').onclick = inn; g2.querySelector('#lp_in2').onclick = inn;
-  g2.querySelectorAll('[data-lp]').forEach(l => l.onclick = e => { e.preventDefault(); const t = g2.querySelector('#' + l.dataset.lp); if (t) t.scrollIntoView({ behavior: 'smooth' }); });
+  g2.querySelector('#lp_up').onclick = () => signInScreen('up'); g2.querySelector('#lp_in').onclick = () => signInScreen('in');
 }
 
 PB.lock = lock; PB.signOut = signOut;
 // ---------- start ----------
-showGate('<p class="note">Loading…</p>');
+showGate('<div style="min-height:100vh;display:grid;place-items:center"><span class="mark"></span></div>', true);
 restore().then(ok => ok ? vaultScreen() : landing());
 })();

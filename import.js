@@ -6,7 +6,7 @@ const PB = window.PB; if (!PB) return;
 const { esc, money, uid, ui, views, actions, ic } = PB;
 const S = () => PB.S();
 
-const PROMPT = `I'm going to paste your answer into my personal finance app. Using only the financial information in this conversation and anything I've shared with you before, reply with ONE JSON object and nothing else.
+const PROMPT = `I'm going to paste your answer into my personal finance app. Using only the financial information in this conversation and anything I've shared with you before, reply with ONE JSON object inside a single code block, and nothing else.
 
 Rules:
 - Use only facts I have actually given you. If something is unknown, use null. Never guess or invent numbers, dates or names.
@@ -37,13 +37,35 @@ const dte = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) && !isN
 const key = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const st = ui.imp = ui.imp || { text: '', parsed: null, error: '', done: null, mode: 'add', copied: false };
 
+const ARR = ['accounts', 'obligations', 'offers', 'transactions', 'budgets', 'goals'];
+function repair(t) {
+  // phones and chat apps swap in curly quotes and odd spaces
+  t = t.replace(/[\u201c\u201d\u201e\u201f\u2033]/g, '"').replace(/[\u2018\u2019\u2032]/g, "'").replace(/[\u00a0\u2009\u200a\u202f\u200b]/g, ' ');
+  // a list that lost its brackets: "accounts": { ... }, { ... }  ->  "accounts": [ ... ]
+  ARR.forEach(k => {
+    const re = new RegExp('"' + k + '"\\s*:\\s*\\{', 'g'); let m;
+    while ((m = re.exec(t))) {
+      const i = m.index + m[0].length - 1; let depth = 0, str = false, end = -1;
+      for (let p = i; p < t.length; p++) {
+        const c = t[p];
+        if (str) { if (c === '\\') p++; else if (c === '"') str = false; continue; }
+        if (c === '"') str = true; else if (c === '{') depth++;
+        else if (c === '}') { depth--; if (depth === 0) { const nx = t.slice(p + 1).match(/^\s*,\s*\{/); if (nx) { p += nx[0].length; depth = 1; continue; } end = p; break; } }
+      }
+      if (end > 0) { t = t.slice(0, i) + '[' + t.slice(i, end + 1) + ']' + t.slice(end + 1); re.lastIndex = end + 2; }
+    }
+  });
+  return t.replace(/,(\s*[}\]])/g, '$1');
+}
 function parse(text) {
   let t = String(text || '').trim();
-  if (!t) throw new Error('Paste ChatGPT’s answer first.');
+  if (!t) throw new Error('Paste the reply first.');
   t = t.replace(/^```(?:json)?/i, '').replace(/```$/, '');
   const i = t.indexOf('{'), j = t.lastIndexOf('}');
-  if (i < 0 || j <= i) throw new Error('I could not find a JSON object. Ask ChatGPT to reply with only the JSON.');
-  let o; try { o = JSON.parse(t.slice(i, j + 1)); } catch (e) { throw new Error('That JSON has a typo (' + e.message.slice(0, 70) + '). Ask ChatGPT to resend it as valid JSON.'); }
+  if (i < 0 || j <= i) throw new Error('No JSON found. Ask ChatGPT for only the JSON.');
+  let o; try { o = JSON.parse(t.slice(i, j + 1)); } catch (e1) {
+    try { o = JSON.parse(repair(t.slice(i, j + 1))); } catch (e) { throw new Error('Could not read that. Ask ChatGPT to resend it inside a code block.'); }
+  }
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new Error('Expected a JSON object.');
   return o;
 }
@@ -126,26 +148,23 @@ const copy = async t => { try { await navigator.clipboard.writeText(t); return t
 views.import = () => {
   const P = st.parsed;
   const sampleNow = S().sample;
-  const prev = P ? `<div class="card" style="margin-top:14px"><h3>Preview</h3>
+  const prev = P ? `<div class="card"><h3>Preview</h3>
     <div class="tools" style="margin-bottom:10px">${counts(P).map(([n, c]) => `<span class="pill">${c} ${n}</span>`).join('') || '<span class="note">Nothing usable found.</span>'}</div>
-    ${P.w.length ? `<div class="banner"><span><b>Check these:</b><br>${P.w.slice(0, 8).map(esc).join('<br>')}</span></div>` : ''}
-    <p class="note">Numbers from a chat summary can be wrong or out of date. Compare them with your statements. Offers come in as <b>received</b>, never accepted, and payments are never imported, so nothing is marked paid or agreed for you.</p>
-    ${sampleNow ? '<p class="note">The sample data will be replaced.</p>' : `<label for="imp_mode">How to bring it in</label><select id="imp_mode"><option value="add" ${st.mode === 'add' ? 'selected' : ''}>Add to what I have (matches accounts by name)</option><option value="replace" ${st.mode === 'replace' ? 'selected' : ''}>Replace everything with this</option></select>`}
-    <div class="acts"><button class="btn ghost" data-act="impReset">Start over</button><button class="btn mint" data-act="impApply" ${counts(P).length ? '' : 'disabled'}>Import</button></div></div>` : '';
-  const done = st.done ? `<div class="banner info" style="margin-top:14px"><span><b>Imported.</b> ${esc(st.done)}</span><span class="tools"><button class="btn" data-go="overview">Home</button><button class="btn ghost" data-go="fix">Fix</button></span></div>` : '';
-  return `<div class="pagehead"><div><h1>Import</h1><div class="sub">Bring in what you already have. It stays on your device.</div></div></div>${done}
+    ${P.w.length ? `<div class="banner"><span><b>Check:</b><br>${P.w.slice(0, 8).map(esc).join('<br>')}</span></div>` : ''}
+    ${sampleNow ? '' : `<label for="imp_mode">Mode</label><select id="imp_mode"><option value="add" ${st.mode === 'add' ? 'selected' : ''}>Add to existing</option><option value="replace" ${st.mode === 'replace' ? 'selected' : ''}>Replace everything</option></select>`}
+    <div class="acts"><button class="btn ghost" data-act="impReset">Start over</button><button class="btn" data-act="impApply" ${counts(P).length ? '' : 'disabled'}>Import</button></div></div>` : '';
+  const done = st.done ? `<div class="banner info"><span><b>Imported.</b> ${esc(st.done)}</span><span class="tools"><button class="btn" data-go="overview">Home</button></span></div>` : '';
+  return `<div class="pagehead"><h1>Import</h1></div>${done}
   <div class="card"><h3>From ChatGPT</h3>
-    <p style="margin:0 0 14px">I can't see your ChatGPT account, and you shouldn't give me access to it. Instead, you ask ChatGPT to summarize what it already knows in a fixed format, and paste the result here. It never passes through me.</p>
-    <p><span class="stepn">1</span><b>Copy this prompt</b></p><div class="codebox" id="imp_prompt">${esc(PROMPT)}</div>
-    <div class="tools" style="margin:10px 0 16px"><button class="btn mint" data-act="impCopy">${st.copied ? 'Copied' : 'Copy prompt'}</button></div>
-    <p><span class="stepn">2</span><b>Paste it into the ChatGPT chat that has your numbers</b>, then copy its reply.</p>
-    <p><span class="stepn">3</span><b>Paste the reply here</b></p>
-    <textarea id="imp_txt" rows="7" placeholder='{ "pocketbook_import": 1, ... }' aria-label="ChatGPT reply">${esc(st.text)}</textarea>
+    <p><span class="stepn">1</span><b>Copy the prompt</b></p><div class="codebox" id="imp_prompt">${esc(PROMPT)}</div>
+    <div class="tools" style="margin:10px 0 16px"><button class="btn" data-act="impCopy">${st.copied ? 'Copied' : 'Copy prompt'}</button></div>
+    <p><span class="stepn">2</span><b>Paste it into ChatGPT, copy the reply</b></p>
+    <p><span class="stepn">3</span><b>Paste it here</b></p>
+    <textarea id="imp_txt" rows="6" autocorrect="off" autocapitalize="off" spellcheck="false" autocomplete="off" placeholder="{ ... }" aria-label="ChatGPT reply">${esc(st.text)}</textarea>
     ${st.error ? `<p class="neg" role="alert" style="margin:8px 0 0">${esc(st.error)}</p>` : ''}
-    <div class="tools" style="margin-top:10px"><button class="btn" data-act="impPreview">Preview</button><label class="btn ghost" style="margin:0;cursor:pointer">Or choose a .json file<input id="imp_file" type="file" accept=".json,.txt,application/json" hidden></label></div>
+    <div class="tools" style="margin-top:12px"><button class="btn" data-act="impPreview">Preview</button><label class="btn ghost" style="margin:0;cursor:pointer;color:var(--text)">Choose file<input id="imp_file" type="file" accept=".json,.txt,application/json" hidden></label></div>
   </div>${prev}
-  <div class="card" style="margin-top:14px"><h3>Bank export (CSV)</h3><p style="margin:0 0 12px">Download transactions from your bank as a CSV with date, description and amount columns.</p><button class="btn ghost" data-act="importCsv">Choose a CSV</button></div>
-  <p class="note" style="margin-top:12px">Don't paste real account numbers, SSNs or passwords anywhere in this process. Pocketbook only needs lender names and the last 4 digits.</p>`;
+  <div class="card"><h3>Bank CSV</h3><button class="btn ghost" data-act="importCsv">Choose a CSV</button></div>`;
 };
 
 const render = () => PB.render();
