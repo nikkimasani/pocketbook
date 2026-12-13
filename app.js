@@ -41,9 +41,9 @@ function sample() {
   };
 }
 const blank = () => ({ sample: false, accounts: [], txns: [], budgets: {}, goals: [], credit: { history: [], inquiries: 0, missed: 0 } });
-let S; try { S = JSON.parse(localStorage.getItem(KEY)); } catch (e) {}
-if (!S) S = sample();
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+// State is never written to plain localStorage. auth.js loads it after sign-in and stores it encrypted.
+let S = sample();
+const save = () => { if (window.PB && PB.onSave) PB.onSave(S); };
 const acct = id => S.accounts.find(a => a.id === id);
 
 // ---------- derived ----------
@@ -226,7 +226,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) actions[a.dataset.act](a);
 });
-window.PB = { S: () => S, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, TABS, dlg, form, go };
+window.PB = { S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, TABS, dlg, form, go };
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 })();

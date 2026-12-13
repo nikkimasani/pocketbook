@@ -77,3 +77,15 @@ table.cmp th{font-weight:600;color:var(--mute);width:150px}
 .tl div{margin:0 0 10px;position:relative}
 .tl div:before{content:"";position:absolute;left:-20px;top:6px;width:10px;height:10px;border-radius:50%;background:var(--ink)}
 .note{font-size:12.5px;color:var(--mute)}
+
+/* sign-in gate */
+#gate{position:fixed;inset:0;z-index:50;background:#f3efe6;display:grid;place-items:start center;padding:12vh 18px 24px;overflow:auto}
+.gate-card{width:100%;max-width:400px;background:#fbf8f1;border:1px solid #d9d2c1;border-radius:10px;padding:26px 24px}
+.gate-card .brand{margin-bottom:16px}
+.gate-card h1{font-family:Georgia,serif;font-size:24px;margin:0 0 8px}
+.gate-card label{display:block;margin:14px 0 4px;font-size:13px}
+.gate-card input{width:100%}
+.gate-card .btn{width:100%;margin-top:16px}
+.gate-card .err{color:#b4532f;min-height:1.2em;margin:10px 0 0;font-size:13px}
+.gate-card .okmsg{background:#e6efe8;border-radius:6px;padding:8px 10px;font-size:13px}
+.acctbar{margin-left:auto;display:flex;gap:12px;align-items:center}
