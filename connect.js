@@ -61,7 +61,7 @@ async function sync(first) {
     const bal = num(x.balance); if (bal==null || !x.id || (x.currency && x.currency!=='USD')) {invalid++;return;} 
     const institution=org[x.conn_id]||x.conn_name||x.org?.name||'';
     const nm = ((institution ? institution + ' ' : '') + (x.name || 'Account')).replace(/\s+/g, ' ').trim();
-    const t = TYPE(nm, bal);
+    const t = PB.knownCardName?.(nm)?'credit':TYPE(nm, bal);
     let a = s.accounts.find(q => q.sfid === x.id && (!q.sfConn||q.sfConn===x.conn_id));
     if (!a) {
       const k = l4(nm), debt = t === 'credit' || t === 'loan';
@@ -69,7 +69,7 @@ async function sync(first) {
       const hit = k&&institution ? s.accounts.filter(q => !q.sfid && l4(q.name)===k && q.type===t && normalized(q.name).startsWith(normalized(institution))) : [];
       if (hit.length === 1) { a = hit[0]; a.sfid = x.id; a.typeLocked = true; nm_++; }
       else { a = { id: uid(), name: nm, type: t, balance: 0, sfid: x.id }; s.accounts.push(a); na++; }
-    } else if (!a.typeLocked && a.type !== t) a.type = t;
+    } else if (!a.pid && !a.userTypeLocked && !a.typeLocked && a.type !== t) a.type = t;
     total++;seen.add(a.id);a.sfConn=x.conn_id||null;a.sfMissing=false;
     const stamp=epoch(x['balance-date']), old=epoch(a.sfSnapshot?.asOf??(!a.pid?a.asOf:null));
     const avail=num(x['available-balance']);
@@ -116,7 +116,7 @@ actions.sfSync = () => run(async () => { const o = await sync(false); st.msg=o.s
 actions.sfEdit = el => {
   const a = PB.acct(el.dataset.id); if (!a) return;
   PB.ask('Edit account', [{ n: 'type', l: 'Type', v: a.type, opts: [{ v: 'checking', t: 'Checking' }, { v: 'savings', t: 'Savings' }, { v: 'invest', t: 'Investments' }, { v: 'credit', t: 'Credit card' }, { v: 'loan', t: 'Loan' }] }, { n: 'limit', l: 'Credit limit (cards only)', t: 'number', v: a.limit }], v => {
-    a.type = v.type; a.typeLocked = true; if (typeof a.raw === 'number') a.balance = PB.isDebt(a) ? -a.raw : a.raw;
+    a.type = v.type; a.typeLocked = true; a.userTypeLocked=true; if (typeof a.raw === 'number') a.balance = PB.isDebt(a) ? -a.raw : a.raw;
     if (v.limit > 0 && a.type === 'credit') a.limit = v.limit; PB.save(); PB.render();
   });
 };
