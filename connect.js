@@ -19,7 +19,7 @@ function freshness(a,now=Date.now()){const t=epoch(a.asOf);return !t?'Date unkno
 function sourceDetails(a){
  const sf=a.sfSnapshot;
  const src=a.pid?'Plaid':a.sfid?'SimpleFIN':a.balanceSource==='credit_report'?'Credit report':'Manual';
- let out=src+' · '+(a.pid?'Retrieved ': 'As of ')+dataDate(a.asOf);
+ let out=src+' · '+(a.pid?(a.balanceMode==='live'?'Live endpoint retrieved ':a.balanceMode==='cached'?'Cached; retrieved ':'Freshness unknown; retrieved '):'As of ')+dataDate(a.pid?(a.balanceMode==='live'?a.asOf:a.retrievedAt):a.asOf);
  if(a.sfid&&!a.pid)out+=' · '+freshness(a)+(a.sfMissing?' · not returned on latest sync':'');
  if(sf&&a.pid)out+=' · SimpleFIN separately: '+dataDate(sf.asOf);
  if(a.balanceAvailable!=null&&!PB.isDebt(a))out+=' · available '+money(a.balanceAvailable,2);
