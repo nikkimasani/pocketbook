@@ -76,4 +76,22 @@ async function testBankSync(){
   r=await PB.simplefin.sync(false);assert.equal(bank.sfMissing,true);assert.equal(bank.balance,200);assert.equal(r.errs.length,1);
   console.log('Bank snapshot freshness tests passed.');
 }
-testBankSync().catch(e=>{console.error(e);process.exitCode=1;});
+
+function testRecordRepair(){
+ PB.fix.repairPayments();
+ const example={id:'newcard',name:'Example creditor',type:'credit',balance:300,fx:{status:'late60',asOf:'2026-01-01'}};
+ state.accounts.push(example);
+ const f=PB.fix.F(),o={id:'oldcycle',acct:example.id,due:'2026-01-12',required:15,statement:100};f.obls.push(o);
+ PB.fix.getCase(example.id).offers.push({id:'oldoffer',type:'one_time_reduced',today:15,state:'received'});
+ state.txns.push({id:'oldtxn',acct:example.id,date:'2026-01-12',amount:-15,cat:'Other',desc:'Example creditor one-time reduced payment confirmed posted'});
+ assert.equal(PB.fix.repairPayments(),2);assert.equal(PB.fix.remaining(o),0);assert.equal(PB.fix.repairPayments(),0);
+ assert.equal(PB.fix.findCase(example.id).offers[0].state,'fulfilled');
+ assert.equal(PB.fix.issues().some(x=>x.acct===example.id&&['DELINQUENCY','PAYMENT_AT_RISK'].includes(x.code)),false);
+ assert.equal(example.fx.status,'late60');
+ const src=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');const merge=new Function(src.slice(src.indexOf('function mergeAccounts('),src.indexOf('function netWorth()'))+';return mergeAccounts;')();
+ const x={accounts:[{id:'linked',name:'Example checking',type:'checking',balance:100,sfid:'a'},{id:'manual',name:'Example checking',type:'checking',balance:100}],txns:[{acct:'manual'}]};
+ merge(x,'linked','manual');assert.equal(x.accounts.length,1);assert.equal(x.accounts[0].balance,100);assert.equal(x.txns[0].acct,'linked');
+ console.log('Existing record repair tests passed.');
+}
+
+testBankSync().then(testRecordRepair).catch(e=>{console.error(e);process.exitCode=1;});

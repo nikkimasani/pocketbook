@@ -24,6 +24,11 @@ const BUCKET = { attn: 'Needs attention', wait: 'Waiting', prog: 'In progress', 
 const obls = id => F().obls.filter(o => o.acct === id).sort((a, b) => b.due.localeCompare(a.due));
 const curObl = id => obls(id)[0] || null;
 const needed = o => o.required != null ? o.required : o.statement;
+const cents=x=>Math.round(x*100);
+const confirmedLegacy=t=>/\b(?:payment confirmed posted|payment posted|payment.*confirmed posted)\b/i.test(t.desc||'');
+function reconcileLegacy(){const f=F();let n=0;for(const o of f.obls){if(!acct(o.acct)||!isDebt(acct(o.acct))||payState(o)==='posted'||!(needed(o)>0))continue;const matches=S().txns.filter(t=>t.acct===o.acct&&t.date===o.due&&t.amount<0&&cents(-t.amount)===cents(needed(o))&&confirmedLegacy(t)&&!f.pays.some(p=>p.txnId===t.id));if(matches.length!==1||f.obls.filter(q=>q.acct===o.acct&&q.due===o.due).length!==1)continue;const t=matches[0],amount=-t.amount,key=o.id+'|'+amount+'|'+t.date;const prev=f.pays.filter(p=>p.key===key).pop();if(prev&&prev.state!=='submitted')continue;f.pays.push({id:uid(),obl:o.id,amount,date:t.date,state:'posted',key,txnId:t.id,source:'explicit posted import',ts:Date.now()});n++;}return n;}
+function fulfillOffers(){let n=0;for(const o of F().obls){if(payState(o)!=='posted'||o.required==null)continue;const cs=findCase(o.acct);if(!cs)continue;let offers=cs.offers.filter(x=>x.type==='one_time_reduced'&&['received','accepted'].includes(x.state)&&(x.id===o.offer||(!x.end||x.end===o.due)&&cents(x.today??x.inst)===cents(o.required)));if(offers.length===1){const x=offers[0];x.state='fulfilled';x.end=o.due;x.initialIncluded=true;o.offer=x.id;cs.state='fulfilled';n++;}}return n;}
+function repairPayments(){const n=reconcileLegacy()+fulfillOffers();if(n)save();return n;}
 function payTotals(o) {
   const last = {};
   F().pays.filter(p => p.obl === o.id).forEach(p => { last[p.key] = p; });
@@ -50,15 +55,16 @@ function planCalc(p) {
 
 // ---------- rules ----------
 function issues() {
-  const out = [], add = o => out.push(o), f = F();
+  repairPayments(); const out = [], add = o => out.push(o), f = F();
   if (f.plan) { const c = planCalc(f.plan); if (c.left < 0) add({ key: 'plan:CASH_SHORTFALL', code: 'CASH_SHORTFALL', sev: 0, bucket: 'attn', title: 'Planned costs are higher than four weeks of pay', why: `The plan is short ${money(-c.left / 100, 2)} a month.`, next: 'Protect essentials first, then talk to your creditors or a nonprofit credit counselor. Do not rely on this plan until it balances.' }); }
   debts().forEach(a => {
     const fx = a.fx || {}, st = fx.status || 'current', cs = findCase(a.id), ob = curObl(a.id);
     const accepted = cs && cs.offers.find(o => o.state === 'accepted' && (!o.end || dayDiff(o.end)>=0));
     const base = { acct: a.id };
-    if (['late30', 'late60', 'late90'].includes(st) && !accepted) add({ ...base, key: `${a.id}:DELINQUENCY`, code: 'DELINQUENCY', sev: 1, bucket: 'attn', title: `${a.name} is past due`, why: `${STAT[st]}${fx.pastDue != null ? ', past due ' + money(fx.pastDue, 2) : ''}. No accepted arrangement on file.`, ev: fx.asOf ? 'Reported ' + fmtD(fx.asOf) : 'No report date', next: 'Ask for hardship help, or fund the required payment. Confirm the real status on your latest statement.' });
+    if (['late30', 'late60', 'late90'].includes(st) && !accepted && !(ob&&payState(ob)==='posted')) add({ ...base, key: `${a.id}:DELINQUENCY`, code: 'DELINQUENCY', sev: 1, bucket: 'attn', title: `${a.name} is past due`, why: `${STAT[st]}${fx.pastDue != null ? ', past due ' + money(fx.pastDue, 2) : ''}. No accepted arrangement on file.`, ev: fx.asOf ? 'Reported ' + fmtD(fx.asOf) : 'No report date', next: 'Ask for hardship help, or fund the required payment. Confirm the real status on your latest statement.' });
     if ((st === 'collections' || st === 'chargeoff') && !fx.verified) add({ ...base, key: `${a.id}:VERIFY_DEBT`, code: 'VERIFY_DEBT', sev: 2, bucket: 'attn', title: `Verify ${a.name}`, why: `${STAT[st]}. Owner, original creditor and any duplicate are not confirmed.`, ev: fx.asOf ? 'Reported ' + fmtD(fx.asOf) : '', next: 'Confirm who owns it and whether it duplicates another entry before you commit money. Check any legal deadlines.' });
     if (ob) {
+      if(payState(ob)==='posted'&&['late30','late60','late90'].includes(st))add({...base,key:a.id+':NEXT_CYCLE:'+ob.due,code:'ARRANGEMENT_EXPIRING',sev:3,bucket:'prog',title:a.name+': cycle paid',why:'The recorded obligation is fulfilled. Older bureau delinquency is historical.',next:'Check the next statement for any remaining past-due balance or new required payment. Do not repeat this payment.'});
       const d = dayDiff(ob.due), ps = payState(ob), n = needed(ob);
       if ((ps === 'none' || ps === 'failed') && d <= 7) add({ ...base, key: `${a.id}:PAYMENT_AT_RISK:${ob.due}`, code: 'PAYMENT_AT_RISK', sev: 1, bucket: 'attn', title: `${a.name}: ${amt(n)} ${d < 0 ? 'was due ' + fmtD(ob.due) : d === 0 ? 'is due today' : 'due in ' + d + ' day' + (d > 1 ? 's' : '')}`, why: ps === 'failed' ? 'The last payment attempt failed.' : 'No payment logged yet.', ev: ob.source === 'offer' ? 'Amount comes from an approved arrangement' : 'Amount comes from the statement', next: 'Confirm the amount, the due date and which account funds it.' });
       if (ps === 'none' && st === 'current' && d > 7 && d <= 14) add({ ...base, key: `${a.id}:PROTECT_CURRENT:${ob.due}`, code: 'PROTECT_CURRENT', sev: 2, bucket: 'prog', title: `Protect ${a.name}`, why: `A current account with ${amt(n)} due ${fmtD(ob.due)}.`, next: 'Fund this before optional extra payments elsewhere.' });
@@ -98,7 +104,7 @@ const SUBS = [['issues', 'Issues'], ['plan', 'Plan'], ['offers', 'Offers'], ['lo
 function chips() { return `<div class="chips" role="group" aria-label="Fix sections">${SUBS.map(([k, n]) => `<button data-act="fxSub" data-k="${k}" aria-pressed="${(ui.fixSub || 'issues') === k}">${n}</button>`).join('')}</div>`; }
 function issueCard(i) {
   const done = i.bucket === 'done';
-  return `<article class="issue s${i.sev}"><div class="meta">${SEV[i.sev]} · ${CODE[i.code]}</div><h3>${esc(i.title)}</h3><p>${esc(i.why)}</p>${i.ev ? `<p class="note">${esc(i.ev)}</p>` : ''}<p><b>Next:</b> ${esc(i.next)}</p>${done ? `<p class="note">Dismissed: ${esc(i.reason)}</p>` : ''}<div class="tools" style="margin-top:6px">${i.acct ? `<button class="btn" data-act="fxOpen" data-id="${i.acct}">Open account</button>` : `<button class="btn" data-act="fxSub" data-k="plan">Open plan</button>`}<button class="btn ghost" data-act="${done ? 'fxReopen' : 'fxSnooze'}" data-key="${esc(i.key)}">${done ? 'Reopen' : 'Dismiss'}</button></div></article>`;
+  return `<article class="issue s${i.sev}"><div class="meta">${SEV[i.sev]} · ${CODE[i.code]}</div><h3>${esc(i.title)}</h3><p>${esc(i.why)}</p>${i.ev ? `<p class="note">${esc(i.ev)}</p>` : ''}<p><b>Next:</b> ${esc(i.next)}</p>${done ? `<p class="note">Dismissed: ${esc(i.reason)}</p>` : ''}<div class="tools" style="margin-top:6px">${i.acct ? `<button class="btn" data-act="fxOpen" data-id="${i.acct}">Open account</button>${i.code==='PAYMENT_AT_RISK'||i.code==='PAYMENT_UNVERIFIED'?`<button class="btn ghost" data-act="fxAlreadyPaid" data-id="${i.acct}">Already paid</button>`:''}` : `<button class="btn" data-act="fxSub" data-k="plan">Open plan</button>`}<button class="btn ghost" data-act="${done ? 'fxReopen' : 'fxSnooze'}" data-key="${esc(i.key)}">${done ? 'Reopen' : 'Dismiss'}</button></div></article>`;
 }
 function fixHome() {
   const all = issues(), live = all.filter(i => i.bucket !== 'done');
@@ -106,7 +112,7 @@ function fixHome() {
   const accepted = F().cases.reduce((n, c) => n + c.offers.filter(o => o.state === 'accepted').length, 0);
   const waiting = F().cases.reduce((n, c) => n + c.offers.filter(o => o.state === 'received').length, 0);
   let due7 = 0, unk = 0, sub = 0, post = 0;
-  debts().forEach(a => { const o = curObl(a.id); if (!o) return; const ps = payState(o), d = dayDiff(o.due); if (ps === 'submitted') sub++; if (ps === 'posted') post++; if (ps !== 'posted' && d <= 7 && d >= -30) { const n = needed(o); if (n == null) unk++; else due7 += n; } });
+  debts().forEach(a => { const o = curObl(a.id); if (!o) return; const ps = payState(o), d = dayDiff(o.due); if (ps === 'submitted') sub++; if (ps === 'posted') post++; if (ps !== 'posted' && d <= 7 && d >= -30) { const n = needed(o); if (n == null) unk++; else due7 += remaining(o); } });
   const g = ['attn', 'wait', 'prog', 'done'].map(b => { const l = all.filter(i => i.bucket === b); return l.length ? `<h2 style="margin:18px 0 10px">${BUCKET[b]} <span class="sub">(${l.length})</span></h2>${l.map(issueCard).join('')}` : ''; }).join('');
   return `<div class="kpis"><div class="kpi ${urgent ? 'hot' : ''}" style="cursor:default"><span>Urgent</span><b class="num">${urgent}</b></div>
   <div class="kpi" style="cursor:default"><span>Due in 7 days</span><b class="num">${money(due7)}</b>${unk ? `<span style="margin:4px 0 0">${unk} unknown</span>` : ''}</div>
@@ -125,7 +131,7 @@ function accountScreen(a) {
   <div class="grid g2"><div class="card"><h3>Timeline</h3><div class="tl">${cs && cs.events.length ? cs.events.slice().sort((x, y) => y.date.localeCompare(x.date)).map(e => `<div><b>${esc(e.type.replace(/_/g, ' '))}</b> <span class="sub">${fmtD(e.date)}</span><br><span class="note">${esc(e.note || '')}</span></div>`).join('') : '<div class="empty" style="padding:0">No contact logged.</div>'}</div></div>
   <div class="card"><h3>Offers</h3>${offers.map(offerBlock).join('') || '<div class="empty">No offers yet.</div>'}</div></div>
   <div class="card" style="margin-top:14px"><h3>Amounts due and payments</h3>${obls(a.id).map(o => { const ps = payState(o); const pays = F().pays.filter(p => p.obl === o.id); return `<div class="row"><div class="l"><b>Due ${fmtD(o.due)} · pay ${amt(needed(o))}</b><span>Statement ${amt(o.statement)} · ${o.source === 'offer' ? 'one-cycle arrangement amount' : 'from statement'} · ${ps === 'posted' ? 'Posted' : ps === 'submitted' ? 'Submitted, not posted' : ps === 'failed' ? 'Failed' : 'No payment logged'}</span>${pays.map(p => `<span>${fmtD(p.date)} · ${money(p.amount, 2)} · ${p.state}${p.ref ? ' · ref ' + esc(p.ref) : ''}</span>`).join('')}</div></div>`; }).join('') || '<div class="empty">No amounts due logged.</div>'}</div>
-  <div class="card" style="margin-top:14px"><h3>Saved messages</h3>${F().msgs.filter(m => m.acct === a.id).map(m => `<div class="row"><div class="l"><b>${fmtD(m.date)}</b><span style="white-space:pre-wrap">${esc(m.text.slice(0, 220))}…</span></div></div>`).join('') || '<div class="empty">Drafts you save appear here. Nothing is sent from this app.</div>'}</div>`;
+  <div class="card" style="margin-top:14px"><h3>Imported payment confirmations</h3>${S().txns.filter(t=>t.acct===a.id&&t.amount<0&&confirmedLegacy(t)).map(t=>`<div class="row"><div class="l wrap"><b>${fmtD(t.date)} · ${money(-t.amount,2)}</b><span>${esc(t.desc)}</span><span>${F().pays.some(p=>p.txnId===t.id)?'Reconciled':'Payment recorded; verify billing-cycle eligibility'}</span></div></div>`).join('')||'<div class="empty">No imported confirmations.</div>'}</div><div class="card" style="margin-top:14px"><h3>Saved messages</h3>${F().msgs.filter(m => m.acct === a.id).map(m => `<div class="row"><div class="l"><b>${fmtD(m.date)}</b><span style="white-space:pre-wrap">${esc(m.text.slice(0, 220))}…</span></div></div>`).join('') || '<div class="empty">Drafts you save appear here. Nothing is sent from this app.</div>'}</div>`;
 }
 function offerBlock(o) {
   return `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(o.type.replace(/_/g, ' '))}</b> <span class="pill ${o.state === 'rejected' ? 'c' : ''}">${o.state}</span><div class="note">Today ${amt(o.today)} · installment ${amt(o.inst)}${o.freq ? ' ' + o.freq : ''}${o.count ? ' × ' + o.count : ''} · APR ${o.apr != null ? o.apr + '%' : 'unknown'}${o.end ? ' · ends ' + fmtD(o.end) : ''}</div>${o.state === 'received' ? `<div class="tools" style="margin-top:6px"><button class="btn ghost" data-act="fxOfferState" data-id="${o.id}" data-st="accepted">I accepted this</button><button class="btn ghost" data-act="fxOfferState" data-id="${o.id}" data-st="rejected">Reject</button></div>` : ''}</div>`;
@@ -133,7 +139,7 @@ function offerBlock(o) {
 function remaining(o) { const n=needed(o); return n==null?null:Math.max(0,Math.round((n-payTotals(o).posted)*100)/100); }
 function offerTotal(o) { if(o.type==='one_time_reduced'||o.type==='fee_waiver') return o.today ?? o.inst ?? null; if(o.inst==null||!Number.isInteger(o.count)||o.count<1)return null; if(o.today>0&&o.initialIncluded==null)return null; return Math.round((o.inst*o.count+(o.initialIncluded===false?(o.today||0):0))*100)/100; }
 function planView() {
-  const p = F().plan, ups = F().obls.filter(o => payState(o) !== 'posted').sort((a, b) => a.due.localeCompare(b.due));
+  repairPayments(); const p = F().plan, ups = F().obls.filter(o => payState(o) !== 'posted').sort((a, b) => a.due.localeCompare(b.due));
   const cal = `<div class="card" style="margin-top:14px"><h3>Due dates ahead</h3>${ups.map(o => { const a = acct(o.acct), d = dayDiff(o.due); return `<div class="row"><div class="l"><b>${esc(a ? a.name : 'Account')}</b><span>${fmtD(o.due)} · ${d < 0 ? 'overdue' : d === 0 ? 'today' : 'in ' + d + ' days'}</span></div><span class="num">${amt(remaining(o))}</span></div>`; }).join('') || '<div class="empty">No upcoming amounts logged.</div>'}</div>`;
   if (!p) return `<div class="card empty">Set your pay and monthly costs to see a weekly plan.<div style="margin-top:10px"><button class="btn" data-act="fxPlan">Start the plan</button></div></div>${cal}`;
   const c = planCalc(p), m = x => money(x / 100, 2), w = x => money(x / 400, 2);
@@ -169,6 +175,16 @@ A.fxReopen = el => { delete F().snooze[el.dataset.key]; log('Reopened an item');
 A.fxEditDebt = el => { const a = acct(el.dataset.id), fx = a.fx || {}; ask('Details for ' + esc(a.name), [{ n: 'status', l: 'Reported status', opts: Object.entries(STAT).map(([v, t]) => ({ v, t })), v: fx.status || 'current' }, { n: 'bureau', l: 'Bureau-reported balance (blank if unknown)', t: 'number', v: fx.bureau }, { n: 'pastDue', l: 'Past due amount (blank if unknown)', t: 'number', v: fx.pastDue }, { n: 'asOf', l: 'Report date', t: 'date', v: fx.asOf || today() }, { n: 'verified', l: 'Debt identity verified?', opts: [{ v: 'no', t: 'No' }, { v: 'yes', t: 'Yes' }], v: fx.verified ? 'yes' : 'no' }], v => { a.fx = { status: v.status, bureau: nz(v.bureau), pastDue: nz(v.pastDue), asOf: v.asOf, verified: v.verified === 'yes' }; log('Updated details for ' + a.name); done(); }); };
 A.fxAddObl = el => { const a = acct(el.dataset.id), cs = findCase(a.id), off = cs && cs.offers.find(o => o.state === 'accepted'); ask('Amount due: ' + esc(a.name), [{ n: 'due', l: 'Due date', t: 'date', v: today() }, { n: 'st', l: 'Amount on the statement (blank if unknown)', t: 'number' }, ...(off ? [{ n: 'req', l: `Approved required amount from your accepted ${off.type.replace(/_/g, ' ')} (blank if none)`, t: 'number', v: off.today }] : [])], v => { if (!v.due) return false; const req = off ? nz(v.req) : null; F().obls.push({ id: uid(), acct: a.id, due: v.due, statement: nz(v.st), required: req, source: req != null ? 'offer' : 'statement', offer: req != null ? off.id : null }); log('Added an amount due for ' + a.name); done(); }); };
 A.fxLogPay = el => { const a = acct(el.dataset.id), list = obls(a.id); if (!list.length) return alert('Add an amount due first.'); ask('Log a payment', [{ n: 'obl', l: 'For which due date', opts: list.map(o => ({ v: o.id, t: 'Due ' + fmtD(o.due) + ' · ' + amt(needed(o)) })) }, { n: 'amount', l: 'Amount', t: 'number' }, { n: 'date', l: 'Effective date', t: 'date', v: today() }, { n: 'state', l: 'State', opts: [{ v: 'submitted', t: 'Submitted' }, { v: 'posted', t: 'Posted (confirmed)' }, { v: 'failed', t: 'Failed or reversed' }] }, { n: 'ref', l: 'Last 4 of confirmation (optional)' }], v => { if (!(v.amount > 0)) return false; const key = `${v.obl}|${v.amount}|${v.date}`, prev = F().pays.filter(p => p.key === key).pop(); if (prev && prev.state === v.state) { alert('That payment is already logged in this state.'); return false; } F().pays.push({ id: uid(), obl: v.obl, amount: v.amount, date: v.date, state: v.state, ref: (v.ref || '').slice(-4), key, ts: Date.now() }); log(`Payment ${v.state} for ${a.name}`); done(); }); };
+A.fxAlreadyPaid=el=>{
+ const a=acct(el.dataset.id),o=a&&curObl(a.id);if(!o)return;
+ ask('Confirm payment already made',[{n:'amount',l:'Amount actually posted',t:'number',v:remaining(o)??needed(o)},{n:'date',l:'Effective payment date',t:'date',v:o.due},{n:'ok',l:'Creditor confirmed this payment posted for this billing cycle?',opts:[{v:'no',t:'Not yet'},{v:'yes',t:'Yes'}]}],v=>{
+ if(v.ok!=='yes'||!(v.amount>0)||!v.date||v.date>today())return false;
+ const key=o.id+'|'+v.amount+'|'+v.date,prev=F().pays.filter(p=>p.key===key).pop();
+ if(prev?.state==='failed')return alert('A failed or reversed payment is recorded. Verify before changing it.'),false;
+ if(prev?.state!=='posted')F().pays.push({id:uid(),obl:o.id,amount:v.amount,date:v.date,state:'posted',key,ref:'',source:'user confirmed',ts:Date.now()});
+ fulfillOffers();log('Confirmed existing payment for '+a.name);done();
+ });
+};
 A.fxMatchPay = el => {
   const a=acct(el.dataset.id); if(!a)return;
   const list=obls(a.id), tx=S().txns.filter(t=>t.acct===a.id&&t.amount<0&&t.date&&!F().pays.some(p=>p.txnId===t.id));
@@ -224,6 +240,6 @@ A.fxDraft = el => {
   form.onsubmit = e => e.preventDefault();
 };
 
-PB.fix = { F, getCase, log, findCase, payTotals, payState, remaining, offerTotal };
+PB.fix = { F, getCase, log, findCase, payTotals, payState, remaining, offerTotal, repairPayments, issues };
 PB.fixSummary = () => { seed(); const live = issues().filter(i => i.bucket !== 'done'); let due7 = 0; debts().forEach(a => { const o = curObl(a.id); if (!o) return; const d = dayDiff(o.due); if (payState(o) !== 'posted' && d <= 7 && d >= -30) due7 += remaining(o) || 0; }); if (!debts().length) return null; return { urgent: live.filter(i => i.sev <= 1).length, due7, offers: F().cases.reduce((n, c) => n + c.offers.filter(o => o.state === 'received').length, 0) }; };
 })();
