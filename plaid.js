@@ -27,7 +27,7 @@ PB.plaidCard = () => {
   if (!its.length) return `<div class="card" style="margin-bottom:14px"><h3>Plaid</h3><div class="sub" style="margin-bottom:12px">Banks, cards and loans. Free Trial plan, up to 10 connections.</div>
     <div class="tools"><button class="btn" data-act="plConnect" ${b}>${st.busy ? 'Working…' : 'Connect a bank'}</button></div>${setup}</div>`;
   return `<div class="card" style="margin-bottom:14px"><h3>Plaid <span class="pill">Connected</span></h3>
-    ${its.map(i => `<div class="row"><div class="l wrap"><b>${esc(i.inst)}</b><span>Synced ${ago(i.last)}</span></div><button class="btn ghost" data-act="plRemove" data-id="${esc(i.id)}" ${b}>Remove</button></div>`).join('')}
+    ${its.map(i => `<div class="row"><div class="l wrap"><b>${esc(i.inst)}</b><span>Last request ${ago(i.last)} · ${esc(i.balanceMode==='live'?'Live balance endpoint succeeded':i.balanceMode==='cached'?'Cached balances only': 'Balance freshness unverified')}${i.balanceError?' · '+esc(i.balanceError):''}${i.liabilityError?' · Liabilities: '+esc(i.liabilityError):''}</span></div><button class="btn ghost" data-act="plRemove" data-id="${esc(i.id)}" ${b}>Remove</button></div>`).join('')}
     <div class="tools" style="margin-top:12px"><button class="btn" data-act="plSync" ${b}>${st.busy ? 'Working…' : 'Sync now'}</button><button class="btn ghost" data-act="plConnect" ${b}>Add bank</button></div>${setup}</div>`;
 };
 
@@ -67,7 +67,7 @@ function finish(publicToken, meta) {
 async function syncItem(it) {
   const s = S(), res = await call({ action: 'sync', access_token: it.token, cursor: it.cursor || '' });
   if(S()!==s||!items().includes(it))throw Error('Connection changed during sync. Retry after unlocking.');
-  let nt = 0, total = 0, merged = 0;
+  let nt = 0, total = 0, merged = 0, changed=0;
   const credit = {}; (res.credit || []).forEach(c => { credit[c.account_id] = c; });
   (res.accounts || []).forEach(x => {
     const t = PB.knownCardName?.(it.inst+' '+(x.name||'')+' '+(x.official||''))?'credit':typeOf(x); if (!t || typeof x.current !== 'number') return;
@@ -82,10 +82,16 @@ async function syncItem(it) {
       }
     } else if (!a.userTypeLocked && a.type !== t) {a.type=t;a.typeLocked=false;}
     a.item = it.id; total++;
-    const v=x.current; a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null; a.asOf=Date.now();a.balanceSource='plaid';a.providerType=x.type||null;a.providerSubtype=x.subtype||null;
+    const v=x.current,mode=res.balance_mode||'unknown';
+    if(mode==='live'||a.balanceMode!=='live'){
+      if(a.balance!==v)changed++;
+      a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null;
+      a.asOf=mode==='live'?Date.now():null;a.balanceMode=mode;
+    }
+    a.retrievedAt=Date.now();a.lastBalanceRequestMode=mode;a.balanceSource='plaid';a.providerType=x.type||null;a.providerSubtype=x.subtype||null;
     if (typeof x.limit === 'number' && x.limit > 0 && a.type === 'credit') a.limit = x.limit;
     const c = credit[x.account_id];
-    if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = !!c.overdue; }
+    if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = typeof c.overdue==='boolean'?c.overdue:null; a.liabilityRetrievedAt=Date.now(); a.statementBalance=typeof c.stmt==='number'?c.stmt:null; a.lastPaymentAmount=typeof c.last_payment_amount==='number'?c.last_payment_amount:null; a.lastPaymentDate=c.last_payment_date||null; }
   });
   // Do not delete accounts or move obligations based on matching last four digits.
   const byPid = {}; s.accounts.forEach(a => { if (a.pid) byPid[a.pid] = a; });
@@ -103,13 +109,13 @@ async function syncItem(it) {
   });
   s.txns.sort((p, q) => q.date.localeCompare(p.date));
   if (res.cursor) it.cursor = res.cursor;
-  it.last = Date.now(); s.sample = false; PB.save();
-  return { nt, total, merged, wait: !res.cursor };
+  it.last = Date.now();it.balanceMode=res.balance_mode||'unknown';it.balanceError=res.balance_error||null;it.liabilityError=res.liab||null;s.sample = false; PB.save();
+  return { nt, total, merged, changed, mode:it.balanceMode, wait: !res.cursor };
 }
 actions.plSync = () => run(async () => {
-  let nt = 0, total = 0, wait = false;
-  for (const it of items()) { const o = await syncItem(it); nt += o.nt; total += o.total; wait = wait || o.wait; }
-  st.msg = `Updated ${total} account${total === 1 ? '' : 's'}. ${nt} new transaction${nt === 1 ? '' : 's'}.` + (wait ? ' Your bank is still preparing history. Try again in a minute.' : '');
+  let nt = 0, total = 0, changed=0, wait = false;const modes=[];
+  for (const it of items()) { const o = await syncItem(it); nt += o.nt; total += o.total;changed+=o.changed;modes.push(o.mode); wait = wait || o.wait; }
+  st.msg = `${total} account(s) returned. ${changed} balance(s) changed; ${nt} new transaction(s). ${modes.every(m=>m==='live')?'Live balance endpoint succeeded.':'Some balances are cached or freshness is unknown.'}` + (wait ? ' Your bank is still preparing history. Try again in a minute.' : '');
 });
 actions.plRemove = el => {
   const it = items().find(i => i.id === el.dataset.id); if (!it) return;

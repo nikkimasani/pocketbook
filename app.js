@@ -113,9 +113,9 @@ const IC = {
   fix: 'M14.7 6.3a4 4 0 0 0-5.4 5.1L3 17.7 6.3 21l6.3-6.3a4 4 0 0 0 5.1-5.4l-2.6 2.6-2.4-.6-.6-2.4z',
   more: 'M5 12h.01M12 12h.01M19 12h.01',
   import: 'M12 3v12 M7 10l5 5 5-5 M4 20h16',
-  guide: 'M4 5a2 2 0 0 1 2-2h12v17H6a2 2 0 0 0-2 2z M4 19V5 M8 7h6',
+  guide: 'M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 0-2 2z M4 19V5 M8 7h6',
   lock: 'M6 11h12v9H6z M8 11V8a4 4 0 0 1 8 0v3',
-  out: 'M10 4H5v17h5 M15 8l4 4-4 4 M19 12H9',
+  out: 'M10 4H5v18h5 M15 8l4 4-4 4 M19 12H9',
   plus: 'M12 5v14 M5 12h14',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   card: 'M3 6h18v12H3z M3 10h18',
@@ -238,7 +238,7 @@ function render() {
   const sh = $('#sheet');
   if (ui.more) {
     const items = MORE.map(k => { const n = NAV.find(x => x[0] === k); return `<button class="q" data-go="${k}"><span class="c">${ic(n[2])}</span>${n[1]}</button>`; }).concat([`<button class="q" data-act="lockNow"><span class="c">${ic('lock')}</span>Lock</button>`, `<button class="q" data-act="signOutNow"><span class="c">${ic('out')}</span>Sign out</button>`]);
-    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v17 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
+    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v18 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
   } else { sh.hidden = true; sh.innerHTML = ''; }
   document.title = (NAV.find(n => n[0] === ui.tab) || [0, 'Home'])[1] + ' · Pocketbook';
   const q = $('#q'); if (q) q.oninput = e => { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
