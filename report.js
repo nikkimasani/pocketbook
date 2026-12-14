@@ -5,7 +5,7 @@
 const PB = window.PB; if (!PB) return;
 const { esc, money, views, actions, ui, uid } = PB;
 const S = () => PB.S();
-const st = ui.rep = { text: '', err: '', msg: '', importing: false };
+const st = ui.rep = { text: '', err: '', msg: '', importing: false, archive: null };
 
 const PROMPT = `I'm going to paste your answer into my personal finance app. Below is the text of my credit report (I removed my SSN, birth date and street addresses). Using only what is in the report, reply with ONE JSON object inside a single code block, and nothing else.
 
@@ -13,11 +13,11 @@ Rules:
 - Use only facts in the report. If something is missing, use null. Never guess.
 - Amounts are plain US-dollar numbers, no symbols. Dates are YYYY-MM-DD, or YYYY-MM if the day is missing.
 - Identify each account by creditor name plus at most the last 4 digits. Never include full account numbers, SSN, birth date or addresses.
-- Include every account: open, closed, paid, collections and charge-offs. One entry per account. If several bureaus list the same account, merge them and list the bureaus.
+- Include every account: open, closed, paid, collections and charge-offs. Keep bureau reports separate. Include monthly payment history explicitly reported.
 - "inquiries" are hard inquiries only.
 
 Format:
-{"pocketbook_report":1,"as_of":"","tradelines":[{"name":"","kind":"card|store|auto|mortgage|student|personal|collection|other","status":"open|closed|paid|collection|chargeoff","balance":0,"limit":null,"past_due":null,"opened":"","last_reported":"","worst_late":"none|30|60|90|120+","bureaus":["TU","EQ","EX"]}],"inquiries":[{"date":"","name":""}]}`;
+{"pocketbook_report":1,"as_of":null,"bureau":null,"scores":[{"date":null,"score":null,"model":null,"bureau":null}],"tradelines":[{"name":"","kind":"card|store|auto|mortgage|student|personal|collection|other","status":"open|closed|paid|collection|chargeoff","balance":0,"limit":null,"past_due":null,"opened":"","last_reported":"","worst_late":"none|30|60|90|120+","current_status":"current|late30|late60|late90|null","payment_history":[{"period":"YYYY-MM","status":""}],"bureaus":["TU","EQ","EX"]}],"inquiries":[{"date":"","name":""}]}`;
 
 const KIND = ['card', 'store', 'auto', 'mortgage', 'student', 'personal', 'collection', 'other'], STAT = ['open', 'closed', 'paid', 'collection', 'chargeoff'], LATE = ['none', '30', '60', '90', '120+'], BUR = ['TU', 'EQ', 'EX'];
 const KLAB = { card: 'Credit card', store: 'Store card', auto: 'Auto loan', mortgage: 'Mortgage', student: 'Student loan', personal: 'Personal loan', collection: 'Collection', other: 'Other' };
@@ -57,7 +57,9 @@ function normalize(o) {
   });
   if (!lines.length) throw new Error('No accounts found in that reply.');
   const inq = (Array.isArray(o.inquiries) ? o.inquiries : []).filter(x => x && (x.name || x.date)).map(x => ({ date: dpart(x.date) || '', name: String(x.name || 'Unknown').slice(0, 60) })).slice(0, 80);
-  return { asOf: dpart(o.as_of), tradelines: lines, inquiries: inq, source: 'manual_import' };
+  const bureau=BUR.includes(o.bureau)?o.bureau:null;
+  const scores=(Array.isArray(o.scores)?o.scores:[]).filter(x=>x&&Number.isInteger(x.score)&&x.score>=300&&x.score<=850&&dpart(x.date)).map(x=>({score:x.score,date:dpart(x.date),model:typeof x.model==='string'?x.model.slice(0,80):null,bureau:BUR.includes(x.bureau)?x.bureau:bureau}));
+  return {asOf:dpart(o.as_of),tradelines:lines,inquiries:inq,inquiriesKnown:Array.isArray(o.inquiries),source:'manual_import',bureau,scores};
 }
 function matchAcct(t) {
   if (t.accountId) return S().accounts.find(a => a.id === t.accountId) || null;
@@ -68,13 +70,13 @@ function identity(t) { return t.sourceId ? JSON.stringify(['source',t.sourceId,k
 function fromFinance(o) {
   if (!Array.isArray(o.accounts)) throw new Error('No financial accounts found.');
   const date = dpart(o.report_date) || null;
-  return { pocketbook_report:1, as_of:date || null, tradelines:o.accounts.filter(a=>a && (['credit','loan'].includes(a.type)||a.status==='collections'||a.status==='chargeoff') && (a.bureau_balance!=null||a.status)).map(a=>({
+  return { pocketbook_report:1, as_of:date || null, bureau:null, scores:o.credit?.scores || [], tradelines:o.accounts.filter(a=>a && (['credit','loan'].includes(a.type)||a.status==='collections'||a.status==='chargeoff') && (a.bureau_balance!=null||a.status)).map(a=>({
     name:a.name,kind:a.status==='collections'?'collection':a.type==='credit'?'card':'personal',
     status:a.status==='collections'?'collection':a.status==='chargeoff'?'chargeoff':'open',
     balance:a.bureau_balance ?? a.balance ?? null,limit:a.limit,past_due:a.past_due,
     opened:a.opened_year?String(a.opened_year):null,last_reported:a.as_of,current_status:a.status,
     bureaus:[],account_id:a.account_id
-  })),inquiries:[] };
+  })),inquiries:null };
 }
 const isOpen = t => t.status === 'open';
 const isBad = t => t.status === 'collection' || t.status === 'chargeoff' || t.kind === 'collection';
@@ -83,6 +85,7 @@ function hardCount(r) { const cut = new Date(); cut.setFullYear(cut.getFullYear(
 function pills(t, extra) {
   const p = [];
   p.push(isBad(t) ? `<span class="pill c">${t.status === 'chargeoff' ? 'Charge-off' : 'Collection'}</span>` : t.status === 'closed' || t.status === 'paid' ? `<span class="pill m">${t.status === 'paid' ? 'Paid' : 'Closed'}</span>` : `<span class="pill">Open</span>`);
+  if (t.currentStatus) p.push('<span class="pill">'+esc(({current:'Reported current',late30:'Reported 30 days late',late60:'Reported 60 days late',late90:'Reported 90 days late'})[t.currentStatus]||'Status unknown')+'</span>');
   if (t.late) p.push(`<span class="pill c">Late ${t.late}</span>`);
   if (t.pastDue) p.push(`<span class="pill c">Past due ${money(t.pastDue)}</span>`);
   if (t.notmine) p.push('<span class="pill c">Not mine</span>');
@@ -93,10 +96,23 @@ function line(t, withActions) {
   const m = matchAcct(t), un = withActions && isOpen(t) && !m && !t.notmine && t.kind !== 'collection';
   const sub = [KLAB[t.kind], t.opened ? 'opened ' + lab(t.opened) : '', t.limit ? 'limit ' + money(t.limit) : '', t.bureaus ? t.bureaus.join(' · ') : ''].filter(Boolean).join(' · ');
   const acts = withActions ? `<div class="rowact">${!m && !t.notmine && (un || isBad(t)) ? `<button class="btn ghost" data-act="repLink" data-id="${esc(t.id)}">Link existing account</button>${t.balance != null ? `<button class="btn ghost" data-act="repToAccts" data-id="${esc(t.id)}">Review & add to Fix</button>` : ''}` : m ? `<span class="pill">Linked to account</span>` : ''}<button class="btn ghost" data-act="repMine" data-id="${t.id}">${t.notmine ? 'Mine after all' : 'Not mine'}</button></div>` : '';
-  return `<div class="row"><div class="l wrap"><b>${esc(t.name)}</b><span>${esc(sub)}</span>${pills(t, un ? '<span class="pill w">Not in Accounts</span>' : '')}</div><span class="num ${isBad(t) ? 'neg' : ''}">${t.balance == null ? 'Unknown' : money(t.balance, 2)}</span></div>${acts}`;
+  return `<div class="row"><div class="l wrap"><b>${esc(t.name)}</b><span>${esc(sub)}</span>${pills(t, un ? '<span class="pill w">Not in Accounts</span>' : '')}</div><span class="num ${isBad(t) ? 'neg' : ''}">${t.balance == null ? 'Unknown' : money(t.balance, 2)}</span></div>${acts}${paymentHistory(t)}`;
 }
 
+const monthNames=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function paymentHistory(t) {
+  const h=t.paymentHistory||[];if(!h.length)return '';
+  const years=new Map();
+  for(const p of h){const [y,m]=p.period.split('-');if(+m<1||+m>12)continue;if(!years.has(y))years.set(y,new Map());const map=years.get(y);if(map.has(+m)&&map.get(+m)!==p.status)map.set(+m,'Conflicting records');else map.set(+m,p.status);}
+  const code=s=>{if(s==null)return ['·','var(--mute)','Not reported'];if(/^(OK|current|paid as agreed|on time)$/i.test(s))return ['✓','#36e29b',s];const m=/^(30|60|90|120)(?:plus|\+)?\s*(?:late|days?)?$/i.exec(s);if(m)return [m[1],'#ff8a73',s];if(/chargeoff|charge.off|collection/i.test(s))return ['CO','#ff8a73',s];return ['?','var(--mute)',s];};
+  return '<details style="margin:6px 0 12px"><summary>Monthly payment history ('+h.length+' records)</summary><p class="sub">✓ Current · 30/60/90/120 Late · CO Charge-off or collection · ? Other status · dot: not reported</p>'+Array.from(years.entries()).sort((a,b)=>b[0].localeCompare(a[0])).map(([y,map])=>'<div style="margin:12px 0"><b>'+esc(y)+'</b><div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px;margin-top:6px">'+monthNames.map((name,i)=>{const [v,color,title]=code(map.get(i+1));return '<div style="border:1px solid var(--line);border-radius:8px;padding:5px 2px;text-align:center" title="'+esc(title)+'" aria-label="'+esc(name+': '+title)+'"><div class="sub">'+name+'</div><b style="color:'+color+'">'+v+'</b></div>';}).join('')+'</div></div>').join('')+'</details>';
+}
+const bureauLabel=b=>({TU:'TransUnion',EQ:'Equifax',EX:'Experian'})[b]||'Bureau not specified';
+function scorePanel(r){const s=r.scores||[];return s.length?'<div class="card" style="margin-bottom:12px"><h3>Reported credit scores</h3>'+s.map(x=>'<div class="row"><div class="l wrap"><b>'+esc(bureauLabel(x.bureau))+'</b><span>'+esc(x.model||'Model unknown')+' · '+esc(x.date)+'</span></div><b class="num">'+x.score+'</b></div>').join('')+'<p class="sub">Different scoring models and bureaus may produce different scores.</p></div>':'';}
+function archivePanel(){const h=S().reportHistory||[];return h.length?'<div class="card" style="margin-top:12px"><h3>Saved credit reports</h3>'+h.map((x,i)=>'<div class="row"><div class="l wrap"><b>'+esc(bureauLabel(x.bureau))+'</b><span>'+esc(x.asOf||'Date unknown')+' · '+x.tradelines.length+' accounts</span></div><button class="btn ghost" data-act="repArchive" data-id="'+i+'">View</button></div>').join('')+'</div>':'';}
 views.report = () => {
+  const archived=st.archive!=null?(S().reportHistory||[])[st.archive]:null;
+  if(archived)return '<div class="pagehead"><h1>Saved credit report</h1><button class="btn ghost" data-act="repArchiveBack">Back</button></div><div class="banner"><span>Read-only report from '+esc(archived.asOf||'unknown date')+' · '+esc(bureauLabel(archived.bureau))+'</span></div>'+scorePanel(archived)+'<div class="card">'+archived.tradelines.map(t=>line(t,false)).join('')+'</div>';
   const r = S().report, m = st.err ? `<div class="banner" role="alert"><span class="neg">${esc(st.err)}</span></div>` : st.msg ? `<div class="banner info"><span>${esc(st.msg)}</span></div>` : '';
   const head = `<div class="pagehead"><h1>Credit reports</h1><div class="tools">${r && !st.importing ? '<button class="btn ghost" data-act="repNew">Update</button>' : ''}<button class="btn" data-act="repManual">Add</button></div></div>`;
   const coverage = '<div class="card" style="margin-bottom:12px"><h3>Credit data sources</h3><p>Experian, Equifax and TransUnion: manual report import. Automatic credit retrieval is not configured.</p><p class="sub">A linked bank feed is not a credit bureau report. Reports can omit accounts and are dated snapshots.</p></div>';
@@ -113,15 +129,16 @@ views.report = () => {
   const flagged = r.tradelines.filter(t => t.notmine), age = daysSince(r.asOf);
   const untracked = open.filter(t => !matchAcct(t) && !t.notmine && t.kind !== 'collection').length;
   return `${head}${m}${coverage}
+  ${scorePanel(r)}
   ${age != null && age > 30 ? `<div class="banner"><span>Pulled ${age} days ago.</span><a class="link" href="https://www.annualcreditreport.com" target="_blank" rel="noopener">Get a new one</a></div>` : ''}
-  <div class="kpis" style="margin-bottom:12px"><div class="kpi" style="cursor:default"><span>Open</span><b>${open.length}</b></div><div class="kpi" style="cursor:default"><span>Collections</span><b class="${bad.length ? 'neg' : ''}">${bad.length}</b></div><div class="kpi" style="cursor:default"><span>Inquiries</span><b>${hardCount(r)}</b></div></div>
+  <div class="kpis" style="margin-bottom:12px"><div class="kpi" style="cursor:default"><span>Open</span><b>${open.length}</b></div><div class="kpi" style="cursor:default"><span>Collections</span><b class="${bad.length ? 'neg' : ''}">${bad.length}</b></div><div class="kpi" style="cursor:default"><span>Inquiries</span><b>${r.inquiriesKnown===false?'Unknown':hardCount(r)}</b></div></div>
   ${flagged.length ? `<div class="card" style="margin-bottom:14px"><h3>Not mine (${flagged.length})</h3><p class="sub" style="margin:0 0 8px">Freeze your credit at all three bureaus, report it at identitytheft.gov, then dispute each account with the bureau that lists it.</p><a class="btn ghost" href="https://www.identitytheft.gov" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">identitytheft.gov</a></div>` : ''}
   ${untracked ? `<div class="banner"><span>${untracked} open account${untracked === 1 ? ' is' : 's are'} not in your Accounts.</span></div>` : ''}
   ${open.length ? `<div class="card" style="margin-bottom:14px"><h3>Open accounts</h3>${open.map(t => line(t, true)).join('')}</div>` : ''}
   ${bad.length ? `<div class="card" style="margin-bottom:14px"><h3>Collections and charge-offs</h3>${bad.map(t => line(t, true)).join('')}</div>` : ''}
   ${closed.length ? `<div class="card" style="margin-bottom:14px"><h3>Closed (${closed.length})</h3>${closed.map(t => line(t, true)).join('')}</div>` : ''}
-  <div class="card"><h3>Hard inquiries</h3>${r.inquiries.length ? r.inquiries.map(q => `<div class="row"><div class="l wrap"><b>${esc(q.name)}</b><span>${esc(lab(q.date))}</span></div></div>`).join('') : '<div class="empty">None listed.</div>'}</div>
-  ${snapshotPanel(r)}<div class="sec" style="margin-top:18px"><h2>As of ${esc(lab(r.asOf) || r.asOf || 'Unknown')}</h2><button class="link" data-act="repClear">Clear report</button></div>`;
+  <div class="card"><h3>Hard inquiries</h3>${r.inquiries.length ? r.inquiries.map(q => `<div class="row"><div class="l wrap"><b>${esc(q.name)}</b><span>${esc(lab(q.date))}</span></div></div>`).join('') : '<div class="empty">'+(r.inquiriesKnown===false?'Not supplied.':'None listed.')+'</div>'}</div>
+  ${snapshotPanel(r)}${archivePanel()}<div class="sec" style="margin-top:18px"><h2>As of ${esc(lab(r.asOf) || r.asOf || 'Unknown')}</h2><button class="link" data-act="repClear">Clear report</button></div>`;
 };
 
 function snapshotPanel(r) {
@@ -139,6 +156,8 @@ function copy(text) {
 }
 const keep = () => { const f = document.getElementById('rep_txt'); if (f) st.text = f.value; };
 
+actions.repArchive=el=>{st.archive=Number(el.dataset.id);PB.render();};
+actions.repArchiveBack=()=>{st.archive=null;PB.render();};
 actions.repCopy = () => { keep(); copy(PROMPT); };
 actions.repNew = () => { st.importing = true; st.err = st.msg = ''; PB.render(); };
 actions.repCancel = () => { st.importing = false; st.err = ''; PB.render(); };
@@ -155,7 +174,7 @@ actions.repImport = () => {
         if(hits[0].accountId) t.accountId=hits[0].accountId;
       }
     });
-    const fingerprint = r => JSON.stringify([r.asOf,r.source,r.tradelines.map(t=>[identity(t),t.status,t.balance,t.pastDue,t.reported,t.currentStatus,t.paymentHistory]),r.inquiries]);
+    const fingerprint = r => JSON.stringify([r.asOf,r.source,r.bureau,r.scores,r.inquiriesKnown,r.tradelines.map(t=>[identity(t),t.status,t.balance,t.pastDue,t.reported,t.currentStatus,t.paymentHistory]),r.inquiries]);
     if (old && fingerprint(old) !== fingerprint(n)) {
       const history = S().reportHistory || (S().reportHistory=[]);
       if (!history.some(r=>fingerprint(r)===fingerprint(old))) history.push(old);
@@ -208,4 +227,6 @@ actions.repManual = () => {
 };
 actions.repClear = () => { if (!confirm('Clear the credit report from Pocketbook?')) return; delete S().report; delete S().reportHistory; PB.save(); st.msg = ''; PB.render(); };
 const creditView=views.credit; if(creditView) views.credit=()=>'<div class="card" style="margin-bottom:12px"><h3>Credit report and debt discovery</h3><p class="sub">Import reported accounts, review new debts and link them to Fix. Live bureau access is not configured.</p><button class="btn" data-go="report">Open credit reports</button></div>'+creditView();
+const priorSet=PB.setS;PB.setS=v=>{st.text='';st.err='';st.msg='';st.archive=null;st.importing=false;priorSet(v);};
+PB.creditReport={normalize,fromFinance,paymentHistory};
 })();
