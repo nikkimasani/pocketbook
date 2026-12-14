@@ -145,8 +145,8 @@ const views = {
     const assets = S.accounts.filter(a => !isDebt(a)).reduce((s, a) => s + a.balance, 0), debts = S.accounts.filter(isDebt).reduce((s, a) => s + a.balance, 0), nw = assets - debts;
     const fs = window.PB && PB.fixSummary ? PB.fixSummary() : null;
     return `${S.sample ? `<div class="banner"><span>Sample data</span><span class="tools"><button class="btn" data-act="clear">Clear</button><button class="btn ghost" data-go="import">Import</button></span></div>` : ''}
-    <div class="card hero"><div class="tools" style="justify-content:space-between"><h3 style="margin:0">Credit</h3>${last ? `<span class="chip">${band(last.score)}</span>` : ''}</div>
-      ${last ? gauge(last.score, true, delta) : `<div class="empty">No score yet<div style="margin-top:12px"><button class="btn" data-go="credit">Add score</button></div></div>`}
+    <div class="card" style="margin-bottom:12px"><h3>Credit &amp; recovery</h3><p class="sub">Credit reports require a separate import. Bank sync does not retrieve bureau scores or credit history.</p><div class="tools"><button class="btn" data-go="report">Credit reports</button><button class="btn ghost" data-go="inbox">Financial inbox</button><button class="btn ghost" data-go="connect">Bank sync</button></div></div><div class="card hero"><div class="tools" style="justify-content:space-between"><h3 style="margin:0">Credit</h3>${last ? `<span class="chip">${band(last.score)}</span>` : ''}</div>
+      ${last ? gauge(last.score, true, delta) : `<div class="empty">No score yet<div style="margin-top:12px"><button class="btn" data-go="credit">View credit &amp; import</button></div></div>`}
       <div class="stat2"><div><span>Net worth</span><b class="num ${nw < 0 ? 'neg' : ''}">${money(nw)}</b></div><div><span>Total debt</span><b class="num">${money(debts)}</b></div></div></div>
     ${fs ? `<div class="kpis" style="margin-top:12px"><button class="kpi ${fs.urgent ? 'hot' : ''}" data-go="fix"><span>Urgent</span><b class="num">${fs.urgent}</b></button><button class="kpi" data-go="fix"><span>Due in 7 days</span><b class="num">${money(fs.due7)}</b></button><button class="kpi" data-go="fix"><span>Offers</span><b class="num">${fs.offers}</b></button></div>` : ''}
     <div class="card" style="margin-top:12px"><h3>This month</h3><div class="split"><div><span>Income</span><b class="num pos">${money(inc)}</b></div><div><span>Spent</span><b class="num">${money(spent)}</b></div><div><span>Left</span><b class="num ${inc - spent < 0 ? 'neg' : ''}">${money(inc - spent)}</b></div></div></div>
@@ -172,7 +172,7 @@ const views = {
     <div class="card"><h3>Goals <button class="link" data-act="addGoal">Add</button></h3>${goals || '<div class="empty">No goals yet.</div>'}</div></div>`;
   },
   accounts() {
-    const grp = (t, title) => { const l = S.accounts.filter(a => t.includes(a.type)); if (!l.length) return ''; return `<div class="card" style="margin-bottom:14px"><h3>${title}</h3>${l.map(a => `<div class="row"><span class="av" style="background:${isDebt(a) ? 'var(--clay2)' : 'var(--green2)'};color:${isDebt(a) ? 'var(--clay)' : 'var(--green)'}">${ic(isDebt(a) ? 'card' : 'accounts', 20)}</span><div class="l"><b>${esc(a.name)}</b><span>${a.type}${a.limit ? ' · limit ' + money(a.limit) : ''}${a.apr ? ' · ' + a.apr + '% APR' : ''}</span></div><span class="num ${isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="editAcct" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>`; };
+    const grp = (t, title) => { const l = S.accounts.filter(a => t.includes(a.type)); if (!l.length) return ''; return `<div class="card" style="margin-bottom:14px"><h3>${title}</h3>${l.map(a => `<div class="row"><span class="av" style="background:${isDebt(a) ? 'var(--clay2)' : 'var(--green2)'};color:${isDebt(a) ? 'var(--clay)' : 'var(--green)'}">${ic(isDebt(a) ? 'card' : 'accounts', 20)}</span><div class="l"><b>${esc(a.name)}</b><span>${a.type}${a.limit ? ' · limit ' + money(a.limit) : ''}${a.apr ? ' · ' + a.apr + '% APR' : ''}</span>${PB.balanceSourceDetails?`<span class="sub">${esc(PB.balanceSourceDetails(a))}</span>`:''}</div><span class="num ${isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="editAcct" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>`; };
     return `<div class="pagehead"><h1>Accounts</h1><div class="tools"><button class="btn ghost" data-go="connect">Connect</button><button class="btn" data-act="addAcct">Add</button></div></div>
     ${grp(['checking', 'savings', 'invest'], 'Cash and savings')}${grp(['credit'], 'Credit cards')}${grp(['loan'], 'Loans') || ''}
     ${S.accounts.length ? '' : '<div class="card empty">No accounts yet.</div>'}`;
@@ -180,8 +180,8 @@ const views = {
   credit() {
     const h = S.credit.history, last = h[h.length - 1], prev = h[h.length - 2], f = creditFactors(), u = utilization();
     const delta = last && prev ? last.score - prev.score : 0;
-    return `<div class="pagehead"><h1>Credit</h1><div class="tools"><button class="btn ghost" data-go="report">Report</button><button class="btn" data-act="logScore">Log score</button></div></div>
-    ${(() => { const d = last ? Math.floor((Date.now() - new Date(last.date + 'T00:00:00')) / 86400000) : null; return d == null || d > 30 ? `<div class="banner"><span>${last ? 'Last score logged ' + d + ' days ago.' : 'No score logged yet.'}</span><button class="link" data-act="logScore">Log this month</button></div>` : ''; })()}
+    return `<div class="pagehead"><h1>Credit</h1><div class="tools"><button class="btn ghost" data-go="report">Import credit report</button><button class="btn" data-act="logScore">Log score</button></div></div>
+    ${(() => { const d = last ? Math.floor((Date.now() - new Date(last.date + 'T00:00:00')) / 86400000) : null; return d == null || d > 30 ? `<div class="banner"><span>${last ? 'Last score logged ' + d + ' days ago.' : 'No score logged yet.'}</span><button class="link" data-go="report">Import report</button></div>` : ''; })()}
     <div class="grid g2"><div class="card hero"><h3>Score</h3>${last ? gauge(last.score, true, delta) + `<div class="sub" style="text-align:center">${last.date}</div>` : '<div class="empty">No score yet.</div>'}</div>
     <div class="card"><h3>History</h3>${trend(h.slice(-8), true)}</div></div>
     <div class="sec"><h2>Factors</h2><button class="link" data-act="creditFacts">Edit</button></div>
@@ -195,7 +195,7 @@ function txnRow(t) { const a = acct(t.acct), c = CATCOL[t.cat] || CATCOL.Other; 
 
 // ---------- shell ----------
 const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['connect', 'Connect', 'link'], ['report', 'Report', 'report'], ['inbox', 'Inbox', 'report'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];
-const BAR = ['overview', 'money', 'accounts', 'fix'], MORE = ['budgets', 'credit', 'report', 'inbox', 'connect', 'import', 'guide'];
+const BAR = ['overview', 'money', 'accounts', 'credit', 'fix'], MORE = ['budgets', 'report', 'inbox', 'connect', 'import', 'guide'];
 const routeOf = () => { const t = (location.hash || '#overview').replace(/^#\/?/, '').split('?')[0]; return NAV.some(n => n[0] === t) ? t : 'overview'; };
 const ui = { tab: routeOf(), more: false };
 function render() {
@@ -208,7 +208,7 @@ function render() {
   const sh = $('#sheet');
   if (ui.more) {
     const items = MORE.map(k => { const n = NAV.find(x => x[0] === k); return `<button class="q" data-go="${k}"><span class="c">${ic(n[2])}</span>${n[1]}</button>`; }).concat([`<button class="q" data-act="lockNow"><span class="c">${ic('lock')}</span>Lock</button>`, `<button class="q" data-act="signOutNow"><span class="c">${ic('out')}</span>Sign out</button>`]);
-    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div></div>`;
+    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v14 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
   } else { sh.hidden = true; sh.innerHTML = ''; }
   document.title = (NAV.find(n => n[0] === ui.tab) || [0, 'Home'])[1] + ' · Pocketbook';
   const q = $('#q'); if (q) q.oninput = e => { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -243,6 +243,7 @@ function guess(d, amt) { d = d.toLowerCase(); if (amt > 0) return 'Income'; cons
 
 const actions = {
   openMore() { ui.more = true; render(); },
+  async checkUpdate() { if(!navigator.onLine){alert('Connect to the internet to check for updates.');return;} try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch(e){} location.reload(); },
   lockNow() { ui.more = false; if (window.PB && PB.lock) PB.lock(); },
   signOutNow() { ui.more = false; if (window.PB && PB.signOut) PB.signOut(); },
   clear() { S = blank(); save(); render(); },
@@ -277,5 +278,5 @@ document.addEventListener('click', e => {
 });
 window.PB = { S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, NAV, dlg, form, go, ic, gauge, trend, band, creditFactors, CATS, parseCsv, guess, netWorth, utilization, curMonth };
 render();
-if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{});});}).catch(()=>{});
 })();
