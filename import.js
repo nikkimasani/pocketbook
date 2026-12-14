@@ -130,7 +130,7 @@ function apply(P, replace) {
     if(hits.length>1){P.w.push('Ambiguous account; not merged: '+a.name);return;}
     const ex=hits[0]; if(ex){
       const protectedBalance=ex.sfid||ex.pid||(a.fx&&a.fx.asOf&&ex.fx?.asOf&&a.fx.asOf<ex.fx.asOf);
-      if(!protectedBalance && !a.fx?.bureau)ex.balance=a.balance;
+      if(!protectedBalance && a.fx?.bureau==null)ex.balance=a.balance;
       if(a.limit&&!ex.limit)ex.limit=a.limit;
       if(a.apr!=null&&ex.apr==null)ex.apr=a.apr;
       if(a.opened&&!ex.opened)ex.opened=a.opened;
