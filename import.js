@@ -57,6 +57,7 @@ function repair(t) {
   });
   return t.replace(/,(\s*[}\]])/g, '$1');
 }
+PB.jsonRepair = repair;
 function parse(text) {
   let t = String(text || '').trim();
   if (!t) throw new Error('Paste the reply first.');

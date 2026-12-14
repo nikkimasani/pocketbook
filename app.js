@@ -94,6 +94,7 @@ const IC = {
   spark: 'M12 3v4 M12 17v4 M3 12h4 M17 12h4 M6 6l2.5 2.5 M15.5 15.5L18 18 M18 6l-2.5 2.5 M8.5 15.5L6 18',
   chart: 'M4 19V5 M4 19h16 M8 15l3-4 3 2 5-6',
   arrow: 'M5 12h14 M13 6l6 6-6 6',
+  report: 'M7 3h7l5 5v13H7z M14 3v5h5 M10 13h6 M10 17h6',
   link: 'M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1',
 };
 const ic = (n, s = 22) => `<svg class="ic" width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${IC[n] || ''}"/></svg>`;
@@ -179,7 +180,7 @@ const views = {
   credit() {
     const h = S.credit.history, last = h[h.length - 1], prev = h[h.length - 2], f = creditFactors(), u = utilization();
     const delta = last && prev ? last.score - prev.score : 0;
-    return `<div class="pagehead"><h1>Credit</h1><button class="btn" data-act="logScore">Log score</button></div>
+    return `<div class="pagehead"><h1>Credit</h1><div class="tools"><button class="btn ghost" data-go="report">Report</button><button class="btn" data-act="logScore">Log score</button></div></div>
     <div class="grid g2"><div class="card hero"><h3>Score</h3>${last ? gauge(last.score, true, delta) + `<div class="sub" style="text-align:center">${last.date}</div>` : '<div class="empty">No score yet.</div>'}</div>
     <div class="card"><h3>History</h3>${trend(h.slice(-8), true)}</div></div>
     <div class="sec"><h2>Factors</h2><button class="link" data-act="creditFacts">Edit</button></div>
@@ -192,8 +193,8 @@ const shortDate = d => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? 
 function txnRow(t) { const a = acct(t.acct), c = CATCOL[t.cat] || CATCOL.Other; return `<div class="row"><span class="av" style="background:${c[0]};color:${c[1]}">${esc((t.desc || '?')[0].toUpperCase())}</span><div class="l"><b>${esc(t.desc)}</b><span>${shortDate(t.date)} · ${esc(t.cat)}</span></div><span class="num ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : ''}${money(t.amount, 2)}</span><button class="x" data-act="delTxn" data-id="${t.id}" aria-label="Delete">×</button></div>`; }
 
 // ---------- shell ----------
-const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['connect', 'Connect', 'link'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];
-const BAR = ['overview', 'money', 'accounts', 'fix'], MORE = ['budgets', 'credit', 'connect', 'import', 'guide'];
+const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['connect', 'Connect', 'link'], ['report', 'Report', 'report'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];
+const BAR = ['overview', 'money', 'accounts', 'fix'], MORE = ['budgets', 'credit', 'report', 'connect', 'import', 'guide'];
 const routeOf = () => { const t = (location.hash || '#overview').replace(/^#\/?/, '').split('?')[0]; return NAV.some(n => n[0] === t) ? t : 'overview'; };
 const ui = { tab: routeOf(), more: false };
 function render() {

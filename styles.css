@@ -21,7 +21,7 @@ svg text{font-family:inherit}
 .acctbar .note{display:none}
 .iconbtn{width:38px;height:38px;border-radius:50%;border:0;background:var(--s2);color:var(--text);display:grid;place-items:center;cursor:pointer;flex:none}
 .iconbtn:hover{background:var(--s3)}
-@media(min-width:860px){.tabs{display:flex}.acctbar .note{display:inline}#tabbar{display:none!important}.shell{padding-bottom:60px}}
+@media(min-width:1240px){.tabs{display:flex;min-width:0}.tabs button{padding:8px 10px;gap:6px}.acctbar{flex:none}.acctbar .note{display:none}.acctbar .note[data-err=true]{display:inline;color:var(--clay);font-size:12px}#tabbar{display:none!important}.shell{max-width:1200px;padding-bottom:60px}#view{max-width:960px;margin:0 auto}}
 #tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;background:rgba(11,17,14,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
 #tabbar button{border:0;background:none;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 0;cursor:pointer;min-width:0}
 #tabbar button span.i{width:44px;height:28px;border-radius:14px;display:grid;place-items:center;transition:background .2s}
@@ -84,7 +84,7 @@ h1{font-size:26px}h2{font-size:18px}h3{font-size:15px}
 button.btn.ghost,.btn.ghost,.btn.out{background:transparent;color:var(--text);box-shadow:inset 0 0 0 1.5px var(--line)}
 button.link{background:none;border:0;color:var(--mint);cursor:pointer;font:inherit;font-weight:700;padding:0}
 button.x{background:none;border:0;color:var(--mute);cursor:pointer;font-size:18px;line-height:1;padding:4px 6px}
-input,select,textarea{font:inherit;color:var(--text);background:var(--s2);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;width:100%;color-scheme:dark}
+input,select,textarea{font:inherit;font-size:16px;color:var(--text);background:var(--s2);border:1.5px solid var(--line);border-radius:14px;padding:12px 14px;width:100%;color-scheme:dark}
 input:focus,select:focus,textarea:focus{outline:0;border-color:var(--mint)}
 input::placeholder,textarea::placeholder{color:#5f7167}
 input[type=range]{padding:0;accent-color:var(--mint);background:none;border:0}
@@ -176,3 +176,10 @@ details.gd li{margin:5px 0}
 .lp-feat svg{color:var(--mint);flex:none}
 .lp-foot{padding:6px 0 36px;color:var(--mute);font-size:12.5px;display:flex;align-items:center;justify-content:center;gap:8px}
 .lp-foot svg{color:var(--mint)}
+
+/* iOS zooms the page when a field under 16px is focused, and the zoom sticks. Keep fields at 16px. */
+.row .l.wrap b,.row .l.wrap span{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.pill.m{background:var(--s3);color:var(--mute)}.pill.w{background:rgba(232,179,57,.14);color:var(--gold)}
+.pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.lp-hero{grid-template-columns:1fr;min-height:calc(100vh - 64px - 190px);align-content:center}
+.rowact{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px}.rowact .btn{padding:7px 14px;font-size:13px}

@@ -68,7 +68,7 @@ PB.onSave = state => {
 // ---------- UI ----------
 const el = (h) => { const d = document.createElement('div'); d.innerHTML = h.trim(); return d.firstChild; };
 let gate = null, pill = null;
-function setPill(t) { if (pill) pill.textContent = t; }
+function setPill(t) { if (pill) { pill.textContent = t; pill.dataset.err = /Not synced/.test(t) ? 'true' : 'false'; } }
 function mountBar() {
   const top = document.querySelector('header.top'); if (!top || document.getElementById('acctbar')) return;
   const b = el(`<div id="acctbar" class="acctbar"><span id="syncpill" class="note"></span><button class="iconbtn" id="lockbtn" aria-label="Lock now" title="Lock now">${PB.ic('lock', 18)}</button><button class="iconbtn" id="outbtn" aria-label="Sign out" title="Sign out">${PB.ic('out', 18)}</button></div>`);
@@ -86,7 +86,7 @@ function showGate(html, raw) {
 }
 function hideGate() { if (gate) { gate.remove(); gate = null; } const s = document.querySelector('.shell'); s.removeAttribute('inert'); s.style.visibility = ''; ['tabbar', 'sheet'].forEach(id => { const n = document.getElementById(id); if (n) n.style.display = ''; }); }
 const msg = t => { const m = gate && gate.querySelector('.err'); if (m) m.textContent = t || ''; };
-const busy = (btn, on, txt) => { btn.disabled = on; if (txt) btn.dataset.t = btn.dataset.t || btn.textContent, btn.textContent = on ? txt : btn.dataset.t; };
+const busy = (btn, on, txt) => { btn.disabled = on; btn.dataset.t = btn.dataset.t || btn.textContent; btn.textContent = on ? (txt || btn.dataset.t) : btn.dataset.t; };
 
 function signInScreen(mode = 'in', note = '') {
   const up = mode === 'up';
@@ -160,10 +160,9 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 
 // ---------- landing ----------
 function landing() {
-  const feats = [['chart', 'Spending'], ['credit', 'Credit'], ['fix', 'Fix'], ['import', 'Import']];
+  const feats = [['chart', 'Spending'], ['credit', 'Credit report'], ['fix', 'Debt fix'], ['link', 'Bank sync']];
   const html = `<div class="lp"><div class="lp-nav"><div class="brand"><span class="mark"></span>Pocketbook</div><button class="btn ghost" id="lp_in">Sign in</button></div>
-  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money,<br><em>in one place.</em></h1><div class="lp-cta"><button class="btn" id="lp_up">Get started</button></div></div>
-  <div class="lp-phone"><div class="card hero"><div class="tools" style="justify-content:space-between"><h3 style="margin:0">Credit</h3><span class="chip">Good</span></div>${PB.gauge(712, true, 3)}<div class="stat2"><div><span>Net worth</span><b>$8,640</b></div><div><span>Total debt</span><b>$7,040</b></div></div></div></div></section>
+  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money,<br><em>in one place.</em></h1><div class="lp-cta"><button class="btn" id="lp_up">Get started</button></div></div></section>
   <div class="lp-feats">${feats.map(f => `<div class="lp-feat">${PB.ic(f[0], 20)}${f[1]}</div>`).join('')}</div>
   <div class="lp-foot">${PB.ic('lock', 14)} Encrypted on your device</div></div></div>`;
   const g2 = showGate(html, true);

@@ -1,0 +1,148 @@
+/* Credit report: everything open under your name, from the free reports at annualcreditreport.com.
+   There is no consumer API for credit reports (Credit Karma has none either), so this takes the
+   report text through an AI summary you paste in, or you add lines by hand. Parsed in this browser;
+   stored only in your encrypted vault. */
+(() => {
+'use strict';
+const PB = window.PB; if (!PB) return;
+const { esc, money, views, actions, ui, uid } = PB;
+const S = () => PB.S();
+const st = ui.rep = { text: '', err: '', msg: '', importing: false };
+
+const PROMPT = `I'm going to paste your answer into my personal finance app. Below is the text of my credit report (I removed my SSN, birth date and street addresses). Using only what is in the report, reply with ONE JSON object inside a single code block, and nothing else.
+
+Rules:
+- Use only facts in the report. If something is missing, use null. Never guess.
+- Amounts are plain US-dollar numbers, no symbols. Dates are YYYY-MM-DD, or YYYY-MM if the day is missing.
+- Identify each account by creditor name plus at most the last 4 digits. Never include full account numbers, SSN, birth date or addresses.
+- Include every account: open, closed, paid, collections and charge-offs. One entry per account. If several bureaus list the same account, merge them and list the bureaus.
+- "inquiries" are hard inquiries only.
+
+Format:
+{"pocketbook_report":1,"as_of":"","tradelines":[{"name":"","kind":"card|store|auto|mortgage|student|personal|collection|other","status":"open|closed|paid|collection|chargeoff","balance":0,"limit":null,"past_due":null,"opened":"","last_reported":"","worst_late":"none|30|60|90|120+","bureaus":["TU","EQ","EX"]}],"inquiries":[{"date":"","name":""}]}`;
+
+const KIND = ['card', 'store', 'auto', 'mortgage', 'student', 'personal', 'collection', 'other'], STAT = ['open', 'closed', 'paid', 'collection', 'chargeoff'], LATE = ['none', '30', '60', '90', '120+'], BUR = ['TU', 'EQ', 'EX'];
+const KLAB = { card: 'Credit card', store: 'Store card', auto: 'Auto loan', mortgage: 'Mortgage', student: 'Student loan', personal: 'Personal loan', collection: 'Collection', other: 'Other' };
+const num = v => { const n = typeof v === 'number' ? v : (typeof v === 'string' && v.trim() !== '' ? +v.replace(/[$,]/g, '') : NaN); return isFinite(n) ? n : null; };
+const dpart = v => (typeof v === 'string' && /^\d{4}(-\d{2}(-\d{2})?)?$/.test(v.trim())) ? v.trim() : null;
+const key = s => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const l4 = n => { const m = String(n || '').match(/(?<!\d)\d{4}(?!\d)/g); return m ? m[m.length - 1] : null; };
+const isDebtKind = k => k !== 'other' && k !== 'collection';
+const lab = d => { if (!d) return ''; const p = d.split('-'); return p.length > 1 ? new Date(+p[0], +p[1] - 1, 1).toLocaleDateString('en-US', { month: 'short', year: 'numeric' }) : p[0]; };
+const daysSince = d => { const t = new Date((d || '') + 'T00:00:00'); return isNaN(t) ? null : Math.floor((Date.now() - t) / 86400000); };
+
+function readJson(text) {
+  let t = String(text || '').trim(); if (!t) throw new Error('Paste the reply first.');
+  t = t.replace(/^```(?:json)?/i, '').replace(/```$/, '');
+  const i = t.indexOf('{'), j = t.lastIndexOf('}'); if (i < 0 || j <= i) throw new Error('No JSON found. Ask for only the JSON.');
+  const raw = t.slice(i, j + 1);
+  try { return JSON.parse(raw); } catch (e1) { try { return JSON.parse(PB.jsonRepair ? PB.jsonRepair(raw) : raw); } catch (e) { throw new Error('Could not read that. Ask for it again inside a code block.'); } }
+}
+function normalize(o) {
+  if (!o || typeof o !== 'object' || !Array.isArray(o.tradelines)) throw new Error('This does not look like a credit report summary.');
+  const lines = [];
+  o.tradelines.forEach(x => {
+    if (!x || !x.name) return;
+    const kind = KIND.includes(x.kind) ? x.kind : 'other';
+    let status = STAT.includes(x.status) ? x.status : (kind === 'collection' ? 'collection' : 'open');
+    const t = { id: uid(), name: String(x.name).slice(0, 70), kind, status, balance: Math.abs(num(x.balance) || 0) };
+    if (num(x.limit) > 0) t.limit = num(x.limit);
+    if (num(x.past_due) > 0) t.pastDue = num(x.past_due);
+    if (dpart(x.opened)) t.opened = dpart(x.opened);
+    if (dpart(x.last_reported)) t.reported = dpart(x.last_reported);
+    const wl = String(x.worst_late == null ? '' : x.worst_late).replace(/\s/g, ''); if (LATE.includes(wl) && wl !== 'none') t.late = wl;
+    const b = Array.isArray(x.bureaus) ? x.bureaus.map(v => String(v).toUpperCase()).filter(v => BUR.includes(v)) : []; if (b.length) t.bureaus = [...new Set(b)];
+    lines.push(t);
+  });
+  if (!lines.length) throw new Error('No accounts found in that reply.');
+  const inq = (Array.isArray(o.inquiries) ? o.inquiries : []).filter(x => x && (x.name || x.date)).map(x => ({ date: dpart(x.date) || '', name: String(x.name || 'Unknown').slice(0, 60) })).slice(0, 80);
+  return { asOf: dpart(o.as_of) && o.as_of.length === 10 ? o.as_of : PB.today(), tradelines: lines, inquiries: inq };
+}
+function matchAcct(t) {
+  const k = l4(t.name), kk = key(t.name);
+  return S().accounts.find(a => { const ak = l4(a.name); if (k && ak) return k === ak; if (!k && !ak) { const an = key(a.name); return an && kk && (an.includes(kk) || kk.includes(an)); } return false; }) || null;
+}
+const isOpen = t => t.status === 'open';
+const isBad = t => t.status === 'collection' || t.status === 'chargeoff' || t.kind === 'collection';
+function hardCount(r) { const cut = new Date(); cut.setFullYear(cut.getFullYear() - 2); return r.inquiries.filter(q => { if (!q.date) return true; const t = new Date(q.date.length === 4 ? q.date + '-01-01' : q.date.length === 7 ? q.date + '-01' : q.date); return isNaN(t) || t >= cut; }).length; }
+
+function pills(t, extra) {
+  const p = [];
+  p.push(isBad(t) ? `<span class="pill c">${t.status === 'chargeoff' ? 'Charge-off' : 'Collection'}</span>` : t.status === 'closed' || t.status === 'paid' ? `<span class="pill m">${t.status === 'paid' ? 'Paid' : 'Closed'}</span>` : `<span class="pill">Open</span>`);
+  if (t.late) p.push(`<span class="pill c">Late ${t.late}</span>`);
+  if (t.pastDue) p.push(`<span class="pill c">Past due ${money(t.pastDue)}</span>`);
+  if (t.notmine) p.push('<span class="pill c">Not mine</span>');
+  if (extra) p.push(extra);
+  return `<div class="pills">${p.join('')}</div>`;
+}
+function line(t, withActions) {
+  const m = matchAcct(t), un = withActions && isOpen(t) && !m && !t.notmine && t.kind !== 'collection';
+  const sub = [KLAB[t.kind], t.opened ? 'opened ' + lab(t.opened) : '', t.limit ? 'limit ' + money(t.limit) : '', t.bureaus ? t.bureaus.join(' · ') : ''].filter(Boolean).join(' · ');
+  const acts = withActions ? `<div class="rowact">${un && isDebtKind(t.kind) ? `<button class="btn ghost" data-act="repToAccts" data-id="${t.id}">Add to Accounts</button>` : ''}<button class="btn ghost" data-act="repMine" data-id="${t.id}">${t.notmine ? 'Mine after all' : 'Not mine'}</button></div>` : '';
+  return `<div class="row"><div class="l wrap"><b>${esc(t.name)}</b><span>${esc(sub)}</span>${pills(t, un ? '<span class="pill w">Not in Accounts</span>' : '')}</div><span class="num ${isBad(t) ? 'neg' : ''}">${money(t.balance, 0)}</span></div>${acts}`;
+}
+
+views.report = () => {
+  const r = S().report, m = st.err ? `<div class="banner" role="alert"><span class="neg">${esc(st.err)}</span></div>` : st.msg ? `<div class="banner info"><span>${esc(st.msg)}</span></div>` : '';
+  const head = `<div class="pagehead"><h1>Report</h1><div class="tools">${r && !st.importing ? '<button class="btn ghost" data-act="repNew">Update</button>' : ''}<button class="btn" data-act="repManual">Add</button></div></div>`;
+  const importer = `<div class="card"><h3>${r ? 'Update report' : 'Import your report'}</h3>
+    <p><span class="stepn">1</span><b>Pull your free reports</b></p>
+    <p style="margin:0 0 14px"><a class="btn ghost" href="https://www.annualcreditreport.com" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">annualcreditreport.com</a></p>
+    <p><span class="stepn">2</span><b>Copy the prompt</b> and give it to your AI with the report text. Remove your SSN, birth date and addresses first.</p>
+    <p style="margin:0 0 14px"><button class="btn ghost" data-act="repCopy">Copy prompt</button></p>
+    <p><span class="stepn">3</span><b>Paste the reply</b></p>
+    <textarea id="rep_txt" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the JSON here">${esc(st.text)}</textarea>
+    <div class="tools" style="margin-top:12px"><button class="btn" data-act="repImport">Import</button>${r ? '<button class="btn ghost" data-act="repCancel">Cancel</button>' : ''}</div></div>`;
+  if (!r || st.importing) return `${head}${m}${importer}`;
+  const open = r.tradelines.filter(t => isOpen(t)), bad = r.tradelines.filter(isBad), closed = r.tradelines.filter(t => (t.status === 'closed' || t.status === 'paid') && !isBad(t));
+  const flagged = r.tradelines.filter(t => t.notmine), age = daysSince(r.asOf);
+  const untracked = open.filter(t => !matchAcct(t) && !t.notmine && t.kind !== 'collection').length;
+  return `${head}${m}
+  ${age != null && age > 30 ? `<div class="banner"><span>Pulled ${age} days ago.</span><a class="link" href="https://www.annualcreditreport.com" target="_blank" rel="noopener">Get a new one</a></div>` : ''}
+  <div class="kpis" style="margin-bottom:12px"><div class="kpi" style="cursor:default"><span>Open</span><b>${open.length}</b></div><div class="kpi" style="cursor:default"><span>Collections</span><b class="${bad.length ? 'neg' : ''}">${bad.length}</b></div><div class="kpi" style="cursor:default"><span>Inquiries</span><b>${hardCount(r)}</b></div></div>
+  ${flagged.length ? `<div class="card" style="margin-bottom:14px"><h3>Not mine (${flagged.length})</h3><p class="sub" style="margin:0 0 8px">Freeze your credit at all three bureaus, report it at identitytheft.gov, then dispute each account with the bureau that lists it.</p><a class="btn ghost" href="https://www.identitytheft.gov" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">identitytheft.gov</a></div>` : ''}
+  ${untracked ? `<div class="banner"><span>${untracked} open account${untracked === 1 ? ' is' : 's are'} not in your Accounts.</span></div>` : ''}
+  ${open.length ? `<div class="card" style="margin-bottom:14px"><h3>Open accounts</h3>${open.map(t => line(t, true)).join('')}</div>` : ''}
+  ${bad.length ? `<div class="card" style="margin-bottom:14px"><h3>Collections and charge-offs</h3>${bad.map(t => line(t, true)).join('')}</div>` : ''}
+  ${closed.length ? `<div class="card" style="margin-bottom:14px"><h3>Closed (${closed.length})</h3>${closed.map(t => line(t, true)).join('')}</div>` : ''}
+  <div class="card"><h3>Hard inquiries</h3>${r.inquiries.length ? r.inquiries.map(q => `<div class="row"><div class="l wrap"><b>${esc(q.name)}</b><span>${esc(lab(q.date))}</span></div></div>`).join('') : '<div class="empty">None listed.</div>'}</div>
+  <div class="sec" style="margin-top:18px"><h2>As of ${esc(lab(r.asOf) || r.asOf)}</h2><button class="link" data-act="repClear">Clear report</button></div>`;
+};
+
+function copy(text) {
+  const done = () => { st.msg = 'Prompt copied.'; st.err = ''; PB.render(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
+  function fallback() { const ta = document.createElement('textarea'); ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0'; document.body.appendChild(ta); ta.select(); try { document.execCommand('copy'); done(); } catch (e) { st.err = 'Could not copy. Long-press the prompt in the Import tab instead.'; PB.render(); } ta.remove(); }
+}
+const keep = () => { const f = document.getElementById('rep_txt'); if (f) st.text = f.value; };
+
+actions.repCopy = () => { keep(); copy(PROMPT); };
+actions.repNew = () => { st.importing = true; st.err = st.msg = ''; PB.render(); };
+actions.repCancel = () => { st.importing = false; st.err = ''; PB.render(); };
+actions.repImport = () => {
+  keep(); st.err = st.msg = '';
+  try {
+    const n = normalize(readJson(st.text)), old = S().report, flagged = new Set(old ? old.tradelines.filter(t => t.notmine).map(t => key(t.name)) : []);
+    n.tradelines.forEach(t => { if (flagged.has(key(t.name))) t.notmine = true; });
+    S().report = n; S().credit.inquiries = hardCount(n); S().sample = false;
+    st.text = ''; st.importing = false; PB.save();
+    st.msg = `Imported ${n.tradelines.length} account${n.tradelines.length === 1 ? '' : 's'} and ${n.inquiries.length} inquir${n.inquiries.length === 1 ? 'y' : 'ies'}.`;
+  } catch (e) { st.err = e.message; }
+  PB.render();
+};
+actions.repMine = el => { const t = (S().report || { tradelines: [] }).tradelines.find(x => x.id === el.dataset.id); if (!t) return; t.notmine = !t.notmine; PB.save(); PB.render(); };
+actions.repToAccts = el => {
+  const t = (S().report || { tradelines: [] }).tradelines.find(x => x.id === el.dataset.id); if (!t) return;
+  const type = (t.kind === 'card' || t.kind === 'store') ? 'credit' : 'loan', a = { id: uid(), name: t.name, type, balance: t.balance };
+  if (t.limit && type === 'credit') a.limit = t.limit; if (t.opened) a.opened = +t.opened.slice(0, 4);
+  S().accounts.push(a); S().sample = false; PB.save(); st.msg = `Added ${t.name} to Accounts.`; PB.render();
+};
+actions.repManual = () => {
+  PB.ask('Add to report', [{ n: 'name', l: 'Creditor and last 4 digits' }, { n: 'kind', l: 'Type', opts: KIND.map(k => ({ v: k, t: KLAB[k] })) }, { n: 'status', l: 'Status', opts: STAT.map(s => ({ v: s, t: s[0].toUpperCase() + s.slice(1) })) }, { n: 'balance', l: 'Balance', t: 'number', v: 0 }, { n: 'limit', l: 'Credit limit (optional)', t: 'number' }], v => {
+    if (!v.name || !v.name.trim()) return false;
+    const t = { id: uid(), name: v.name.trim().slice(0, 70), kind: v.kind, status: v.status, balance: Math.abs(isNaN(v.balance) ? 0 : v.balance) }; if (v.limit > 0) t.limit = v.limit;
+    const r = S().report || (S().report = { asOf: PB.today(), tradelines: [], inquiries: [] }); r.tradelines.push(t); S().sample = false; PB.save(); st.importing = false; PB.render();
+  });
+};
+actions.repClear = () => { if (!confirm('Clear the credit report from Pocketbook?')) return; delete S().report; PB.save(); st.msg = ''; PB.render(); };
+})();
