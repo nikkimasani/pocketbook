@@ -70,7 +70,7 @@ async function syncItem(it) {
   let nt = 0, total = 0, merged = 0;
   const credit = {}; (res.credit || []).forEach(c => { credit[c.account_id] = c; });
   (res.accounts || []).forEach(x => {
-    const t = typeOf(x); if (!t || typeof x.current !== 'number') return;
+    const t = PB.knownCardName?.(it.inst+' '+(x.name||'')+' '+(x.official||''))?'credit':typeOf(x); if (!t || typeof x.current !== 'number') return;
     const debt = t === 'credit' || t === 'loan';
     let a = s.accounts.find(q => q.pid === x.account_id);
     if (!a) {
@@ -80,9 +80,9 @@ async function syncItem(it) {
         const base = String(x.name || x.official || 'Account'), nm = ((base.toLowerCase().includes(it.inst.toLowerCase()) ? '' : it.inst + ' ') + base + (x.mask ? ' (' + x.mask + ')' : '')).replace(/\s+/g, ' ').trim();
         a = { id: uid(), name: nm.slice(0, 70), type: t, balance: 0, pid: x.account_id }; s.accounts.push(a);
       }
-    } else if (!a.typeLocked && a.type !== t) a.type = t;
+    } else if (!a.userTypeLocked && a.type !== t) {a.type=t;a.typeLocked=false;}
     a.item = it.id; total++;
-    const v=x.current; a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null; a.asOf=Date.now();a.balanceSource='plaid';
+    const v=x.current; a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null; a.asOf=Date.now();a.balanceSource='plaid';a.providerType=x.type||null;a.providerSubtype=x.subtype||null;
     if (typeof x.limit === 'number' && x.limit > 0 && a.type === 'credit') a.limit = x.limit;
     const c = credit[x.account_id];
     if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = !!c.overdue; }

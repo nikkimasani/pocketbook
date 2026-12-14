@@ -94,4 +94,16 @@ function testRecordRepair(){
  console.log('Existing record repair tests passed.');
 }
 
-testBankSync().then(testRecordRepair).catch(e=>{console.error(e);process.exitCode=1;});
+
+function testClassification(){
+ const src=fs.readFileSync(path.join(__dirname,'..','app.js'),'utf8');
+ const repair=new Function(src.slice(src.indexOf('const knownCardName'),src.indexOf('function sample()'))+';return repairAccountTypes;')();
+ const s={accounts:[{id:'a',name:'Capital One Savor (1111)',type:'checking',balance:-500,raw:-500},{id:'b',name:'Capital One Platinum (2222)',type:'checking',balance:-460},{id:'c',name:'Capital One 360 Checking (3333)',type:'checking',balance:-25},{id:'d',name:'Capital One Savor',type:'checking',balance:10,userTypeLocked:true}]};
+ assert.equal(repair(s),2);assert.equal(s.accounts[0].type,'credit');assert.equal(s.accounts[0].balance,500);assert.equal(s.accounts[1].balance,460);assert.equal(s.accounts[2].balance,-25);assert.equal(s.accounts[3].type,'checking');assert.equal(repair(s),0);
+ const body=src.slice(src.indexOf('function creditFactors()'),src.indexOf('const band ='));
+ const factors=new Function('S','utilization','money','isDebt',body+';return creditFactors();')({accounts:[{type:'credit',fx:{status:'late60'}}],credit:{missed:0,inquiries:0}},()=>({pct:null}),String,a=>a.type==='credit');
+ assert.equal(factors.find(x=>x.n==='Payment history').v,'Reported delinquencies');assert.equal(factors.find(x=>x.n==='Payment history').g,'–');assert.equal(factors.find(x=>x.n==='Hard inquiries').v,'Unknown');
+ console.log('Classification and credit factor tests passed.');
+}
+
+testBankSync().then(testRecordRepair).then(testClassification).catch(e=>{console.error(e);process.exitCode=1;});

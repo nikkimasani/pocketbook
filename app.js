@@ -9,6 +9,16 @@ const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '
 const today = () => new Date().toISOString().slice(0, 10);
 const monthOf = d => d.slice(0, 7);
 const isDebt = a => a.type === 'credit' || a.type === 'loan';
+const knownCardName = n => /\bcapital\s*one\b/i.test(n||'') && /\b(savor(?:one)?|platinum|quicksilver(?:one)?|venture(?:one|x)?)\b/i.test(n||'') && !/\b(savings|checking|360)\b/i.test(n||'');
+function repairAccountTypes(s){
+ let changed=0;
+ for(const a of s.accounts||[]){
+   if(!['checking','savings'].includes(a.type)||a.userTypeLocked||!knownCardName(a.name))continue;
+   a.type='credit';a.balance=Math.abs(a.balance);if(typeof a.raw==='number')a.raw=-Math.abs(a.raw);a.balanceAvailable=null;
+   a.typeLocked=false;changed++;
+ }
+ return changed;
+}
 
 function sample() {
   const now = new Date(); const ym = (off) => { const d = new Date(now.getFullYear(), now.getMonth() - off, 1); return d.toISOString().slice(0, 7); };
@@ -76,16 +86,19 @@ function utilization() {
 function creditFactors() {
   const u = utilization(); const f = [];
   const g = (v, cuts) => { for (let i = 0; i < cuts.length; i++) if (v <= cuts[i]) return 'ABCD'[i]; return 'F'; };
-  f.push({ n: 'Card utilization', w: 'High', v: u.pct == null ? '–' : u.pct.toFixed(0) + '%', g: u.pct == null ? '–' : g(u.pct, [9, 29, 49, 74]), t: u.pct == null ? 'No card with a limit yet' : `${u.pct.toFixed(0)}% of ${money(u.lim)} used` });
+  f.push({ n: 'Card utilization', w: 'High', v: u.pct == null ? '–' : u.pct.toFixed(0) + '%', g: '–', t: u.pct == null ? 'No card with a limit yet' : `${u.pct.toFixed(0)}% of ${money(u.lim)} tracked limits used; partial estimate, not bureau utilization` });
   const m = S.credit.missed;
-  f.push({ n: 'Payment history', w: 'High', v: m === 0 ? '100%' : m + ' late', g: m === 0 ? 'A' : m === 1 ? 'C' : m <= 3 ? 'D' : 'F', t: m === 0 ? 'No missed payments' : `${m} late payment${m > 1 ? 's' : ''} recorded` });
+  const lateAccounts=S.accounts.filter(a=>['late30','late60','late90','collections','chargeoff'].includes(a.fx?.status)).length;
+  const reportLate=(S.report?.tradelines||[]).filter(t=>['late30','late60','late90'].includes(t.currentStatus)||['chargeoff','collection'].includes(t.status)||/^(30|60|90|120)/.test(t.late||'')).length;
+  const knownLate=Math.max(lateAccounts,reportLate);
+  f.push({n:'Payment history',w:'High',v:knownLate?'Reported delinquencies':m>0?m+' late':'Unknown',g:'–',t:knownLate?'At least '+knownLate+' account(s) with reported delinquency; not a count of missed payments.':m>0?m+' late payments entered manually':'Complete payment history not verified; no grade assigned.'});
   const yrs = S.accounts.filter(a => a.opened).map(a => new Date().getFullYear() - a.opened);
   const age = yrs.length ? Math.max(...yrs) : null;
-  f.push({ n: 'Account age', w: 'Medium', v: age == null ? '–' : age + ' yrs', g: age == null ? '–' : age >= 7 ? 'A' : age >= 4 ? 'B' : age >= 2 ? 'C' : 'D', t: age == null ? 'No opening year set' : `Oldest account about ${age} years` });
+  f.push({ n: 'Account age', w: 'Medium', v: age == null ? '–' : age + ' yrs', g: '–', t: age == null ? 'No opening year set' : `Oldest account about ${age} years` });
   const types = new Set(S.accounts.filter(isDebt).map(a => a.type)).size;
-  f.push({ n: 'Credit mix', w: 'Low', v: String(types), g: types >= 2 ? 'A' : types === 1 ? 'C' : '–', t: types >= 2 ? 'Cards and loans' : 'One type of credit' });
-  const q = S.credit.inquiries;
-  f.push({ n: 'Hard inquiries', w: 'Low', v: String(q), g: q === 0 ? 'A' : q <= 2 ? 'B' : q <= 5 ? 'C' : 'D', t: `${q} in the last 2 years` });
+  f.push({ n: 'Credit mix', w: 'Low', v: String(types), g: '–', t: types >= 2 ? 'Cards and loans' : 'One type of credit' });
+  const q=S.report?.inquiriesKnown===true?S.credit.inquiries:null;
+  f.push({n:'Hard inquiries',w:'Low',v:q==null?'Unknown':String(q),g:'–',t:q==null?'Import a dated report to verify inquiries.':q+' reported in the last 2 years'});
   return f;
 }
 const band = s => s >= 800 ? 'Exceptional' : s >= 740 ? 'Very good' : s >= 670 ? 'Good' : s >= 580 ? 'Fair' : 'Poor';
@@ -225,7 +238,7 @@ function render() {
   const sh = $('#sheet');
   if (ui.more) {
     const items = MORE.map(k => { const n = NAV.find(x => x[0] === k); return `<button class="q" data-go="${k}"><span class="c">${ic(n[2])}</span>${n[1]}</button>`; }).concat([`<button class="q" data-act="lockNow"><span class="c">${ic('lock')}</span>Lock</button>`, `<button class="q" data-act="signOutNow"><span class="c">${ic('out')}</span>Sign out</button>`]);
-    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v15 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
+    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v16 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
   } else { sh.hidden = true; sh.innerHTML = ''; }
   document.title = (NAV.find(n => n[0] === ui.tab) || [0, 'Home'])[1] + ' · Pocketbook';
   const q = $('#q'); if (q) q.oninput = e => { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -286,7 +299,7 @@ const actions = {
     inp.onchange = () => { const r = new FileReader(); r.onload = () => { const rows = parseCsv(String(r.result)); if (!rows) { alert('Could not find date and amount columns.'); return; } S.txns = rows.concat(S.txns).sort((x, y) => y.date.localeCompare(x.date)); S.sample = false; save(); dlg.close(); render(); }; r.readAsText(inp.files[0]); };
   },
   addAcct() { ask('Add account', [{ n: 'name', l: 'Name' }, { n: 'type', l: 'Type', opts: [{ v: 'checking', t: 'Checking' }, { v: 'savings', t: 'Savings' }, { v: 'invest', t: 'Investments' }, { v: 'credit', t: 'Credit card' }, { v: 'loan', t: 'Loan' }] }, { n: 'balance', l: 'Balance (amount owed for cards and loans)', t: 'number', v: 0 }, { n: 'limit', l: 'Credit limit (cards only)', t: 'number' }, { n: 'apr', l: 'APR % (optional)', t: 'number' }, { n: 'opened', l: 'Year opened (optional)', t: 'number' }], v => { if (!v.name || isNaN(v.balance)) return false; const a = { id: uid(), name: v.name, type: v.type, balance: v.balance }; if (!isNaN(v.limit)) a.limit = v.limit; if (!isNaN(v.apr)) a.apr = v.apr; if (!isNaN(v.opened)) a.opened = v.opened; S.accounts.push(a); S.sample = false; save(); render(); }); },
-  editAcct(el) { const a = acct(el.dataset.id); ask('Edit ' + esc(a.name), [{ n: 'balance', l: 'Balance', t: 'number', v: a.balance }, ...(a.type === 'credit' ? [{ n: 'limit', l: 'Credit limit', t: 'number', v: a.limit }] : []), { n: 'del', l: 'Type "delete" to remove this account', v: '' }], v => { if (v.del === 'delete') { S.accounts = S.accounts.filter(x => x !== a); } else { if (!isNaN(v.balance)) a.balance = v.balance; if (v.limit > 0) a.limit = v.limit; } save(); render(); }); },
+  editAcct(el) { const a=acct(el.dataset.id);if(!a)return;ask('Edit '+esc(a.name),[{n:'type',l:'Account type',opts:['checking','savings','invest','credit','loan'],v:a.type},{n:'balance',l:'Balance (debt owed is positive)',t:'number',v:a.balance},{n:'limit',l:'Credit limit (cards only)',t:'number',v:a.limit}],v=>{if(!Number.isFinite(v.balance))return false;const changed=a.type!==v.type;a.type=v.type;if(changed){a.userTypeLocked=true;a.typeLocked=true;a.balanceAvailable=null;}a.balance=isDebt(a)?Math.abs(v.balance):v.balance;if(changed&&typeof a.raw==='number')a.raw=isDebt(a)?-a.balance:a.balance;if(a.type==='credit'&&v.limit>0)a.limit=v.limit;save();render();}); },
   addBudget() { ask('Monthly limit', [{ n: 'cat', l: 'Category', opts: CATS.filter(c => c !== 'Income') }, { n: 'lim', l: 'Limit per month', t: 'number' }], v => { if (!(v.lim > 0)) return false; S.budgets[v.cat] = v.lim; save(); render(); }); },
   delBudget(el) { delete S.budgets[el.dataset.k]; save(); render(); },
   addGoal() { ask('New goal', [{ n: 'name', l: 'Name' }, { n: 'target', l: 'Target amount', t: 'number' }, { n: 'saved', l: 'Saved so far', t: 'number', v: 0 }], v => { if (!v.name || !(v.target > 0)) return false; S.goals.push({ id: uid(), name: v.name, target: v.target, saved: v.saved || 0 }); save(); render(); }); },
@@ -300,7 +313,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) actions[a.dataset.act](a);
 });
-window.PB = { mergeAccounts, S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, NAV, dlg, form, go, ic, gauge, trend, band, creditFactors, CATS, parseCsv, guess, netWorth, utilization, curMonth };
+window.PB = { mergeAccounts, repairAccountTypes, knownCardName, S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, NAV, dlg, form, go, ic, gauge, trend, band, creditFactors, CATS, parseCsv, guess, netWorth, utilization, curMonth };
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{});});}).catch(()=>{});
 })();
