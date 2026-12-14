@@ -1,4 +1,5 @@
-const V='pocketbook-v13-credit-history',F=['./','index.html','styles.css','app.js','fix.js','auth.js','import.js','connect.js','plaid.js','report.js','guide.js','inbox.js','icon.svg','manifest.webmanifest'];
-self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(F)));self.skipWaiting()});
-self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x!==V).map(x=>caches.delete(x)))));self.clients.claim()});
-self.addEventListener('fetch',e=>{if(e.request.method!=='GET'||new URL(e.request.url).origin!==location.origin)return;e.respondWith(fetch(e.request).then(r=>{const c=r.clone();caches.open(V).then(x=>x.put(e.request,c));return r}).catch(()=>caches.match(e.request)))});
+const V='pocketbook-v14-freshness', F=['./','index.html',...['styles.css','app.js','fix.js','auth.js','import.js','connect.js','plaid.js','report.js','guide.js','inbox.js'].map(x=>x+'?v=14'),'icon.svg','manifest.webmanifest'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(F.map(x=>new Request(x,{cache:'reload'})))).then(()=>self.skipWaiting()))});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(k=>Promise.all(k.filter(x=>x.startsWith('pocketbook-')&&x!==V).map(x=>caches.delete(x)))).then(()=>self.clients.claim()))});
+self.addEventListener('fetch',e=>{const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin||(!F.some(x=>new URL(x,location.href).href===u.href)&&e.request.mode!=='navigate'))return;
+e.respondWith((async()=>{const c=await caches.open(V);try{const r=await fetch(e.request,{cache:'no-store'});if(r.ok)await c.put(e.request,r.clone());return r;}catch(err){return (await c.match(e.request))||(e.request.mode==='navigate'&&await c.match('index.html'))||Response.error();}})());});
