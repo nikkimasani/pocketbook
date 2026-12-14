@@ -66,10 +66,10 @@ function matchAcct(t) {
   // Never infer ownership from a partial name or an unverified last four.
   return null;
 }
-function identity(t) { return JSON.stringify([t.sourceId || null,key(t.name),t.kind,t.opened || null,t.limit ?? null,t.kind === 'collection' ? t.balance : null]); }
+function identity(t) { return t.sourceId ? JSON.stringify(['source',t.sourceId,key(t.name),t.kind]) : JSON.stringify([key(t.name),t.kind,t.opened || null,t.limit ?? null,t.kind === 'collection' ? t.balance : null]); }
 function fromFinance(o) {
   if (!Array.isArray(o.accounts)) throw new Error('No financial accounts found.');
-  const date = o.credit && Array.isArray(o.credit.scores) ? o.credit.scores.map(s=>s.date).filter(Boolean).sort().pop() : null;
+  const date = dpart(o.report_date) || null;
   return { pocketbook_report:1, as_of:date || null, tradelines:o.accounts.filter(a=>a && (['credit','loan'].includes(a.type)||a.status==='collections'||a.status==='chargeoff') && (a.bureau_balance!=null||a.status)).map(a=>({
     name:a.name,kind:a.status==='collections'?'collection':a.type==='credit'?'card':'personal',
     status:a.status==='collections'?'collection':a.status==='chargeoff'?'chargeoff':'open',
@@ -153,7 +153,7 @@ actions.repImport = () => {
       const history = S().reportHistory || (S().reportHistory=[]);
       if (!history.some(r=>fingerprint(r)===fingerprint(old))) history.push(old);
     }
-    S().report = n; if (!financial) S().credit.inquiries = hardCount(n); S().sample = false;
+    S().report = n; if (!financial && Array.isArray(raw.inquiries)) S().credit.inquiries = hardCount(n); S().sample = false;
     st.text = ''; st.importing = false; PB.save();
     st.msg = `Imported ${n.tradelines.length} account${n.tradelines.length === 1 ? '' : 's'} and ${n.inquiries.length} inquir${n.inquiries.length === 1 ? 'y' : 'ies'}.`;
   } catch (e) { st.err = e.message; }
