@@ -1,7 +1,5 @@
-/* Credit report: everything open under your name, from the free reports at annualcreditreport.com.
-   There is no consumer API for credit reports (Credit Karma has none either), so this takes the
-   report text through an AI summary you paste in, or you add lines by hand. Parsed in this browser;
-   stored only in your encrypted vault. */
+/* Credit report: permissioned, user-supplied report records. No live bureau API is configured.
+   Manual JSON imports are parsed locally and persisted via the existing encrypted vault. */
 (() => {
 'use strict';
 const PB = window.PB; if (!PB) return;
@@ -101,6 +99,7 @@ function line(t, withActions) {
 views.report = () => {
   const r = S().report, m = st.err ? `<div class="banner" role="alert"><span class="neg">${esc(st.err)}</span></div>` : st.msg ? `<div class="banner info"><span>${esc(st.msg)}</span></div>` : '';
   const head = `<div class="pagehead"><h1>Credit reports</h1><div class="tools">${r && !st.importing ? '<button class="btn ghost" data-act="repNew">Update</button>' : ''}<button class="btn" data-act="repManual">Add</button></div></div>`;
+  const coverage = '<div class="card" style="margin-bottom:12px"><h3>Credit data sources</h3><p>Experian, Equifax and TransUnion: manual report import. Automatic credit retrieval is not configured.</p><p class="sub">A linked bank feed is not a credit bureau report. Reports can omit accounts and are dated snapshots.</p></div>';
   const importer = `<div class="card"><h3>${r ? 'Update report' : 'Import your report'}</h3>
     <p><span class="stepn">1</span><b>Pull your free reports</b></p>
     <p style="margin:0 0 14px"><a class="btn ghost" href="https://www.annualcreditreport.com" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">annualcreditreport.com</a></p>
@@ -109,11 +108,11 @@ views.report = () => {
     <p><span class="stepn">3</span><b>Paste the reply</b></p>
     <textarea id="rep_txt" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the JSON here">${esc(st.text)}</textarea>
     <div class="tools" style="margin-top:12px"><button class="btn" data-act="repImport">Import</button>${r ? '<button class="btn ghost" data-act="repCancel">Cancel</button>' : ''}</div></div>`;
-  if (!r || st.importing) return `${head}${m}${importer}`;
+  if (!r || st.importing) return `${head}${m}${coverage}${importer}`;
   const open = r.tradelines.filter(t => isOpen(t)), bad = r.tradelines.filter(isBad), closed = r.tradelines.filter(t => (t.status === 'closed' || t.status === 'paid') && !isBad(t));
   const flagged = r.tradelines.filter(t => t.notmine), age = daysSince(r.asOf);
   const untracked = open.filter(t => !matchAcct(t) && !t.notmine && t.kind !== 'collection').length;
-  return `${head}${m}
+  return `${head}${m}${coverage}
   ${age != null && age > 30 ? `<div class="banner"><span>Pulled ${age} days ago.</span><a class="link" href="https://www.annualcreditreport.com" target="_blank" rel="noopener">Get a new one</a></div>` : ''}
   <div class="kpis" style="margin-bottom:12px"><div class="kpi" style="cursor:default"><span>Open</span><b>${open.length}</b></div><div class="kpi" style="cursor:default"><span>Collections</span><b class="${bad.length ? 'neg' : ''}">${bad.length}</b></div><div class="kpi" style="cursor:default"><span>Inquiries</span><b>${hardCount(r)}</b></div></div>
   ${flagged.length ? `<div class="card" style="margin-bottom:14px"><h3>Not mine (${flagged.length})</h3><p class="sub" style="margin:0 0 8px">Freeze your credit at all three bureaus, report it at identitytheft.gov, then dispute each account with the bureau that lists it.</p><a class="btn ghost" href="https://www.identitytheft.gov" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">identitytheft.gov</a></div>` : ''}
@@ -122,9 +121,17 @@ views.report = () => {
   ${bad.length ? `<div class="card" style="margin-bottom:14px"><h3>Collections and charge-offs</h3>${bad.map(t => line(t, true)).join('')}</div>` : ''}
   ${closed.length ? `<div class="card" style="margin-bottom:14px"><h3>Closed (${closed.length})</h3>${closed.map(t => line(t, true)).join('')}</div>` : ''}
   <div class="card"><h3>Hard inquiries</h3>${r.inquiries.length ? r.inquiries.map(q => `<div class="row"><div class="l wrap"><b>${esc(q.name)}</b><span>${esc(lab(q.date))}</span></div></div>`).join('') : '<div class="empty">None listed.</div>'}</div>
-  <div class="sec" style="margin-top:18px"><h2>As of ${esc(lab(r.asOf) || r.asOf)}</h2><button class="link" data-act="repClear">Clear report</button></div>`;
+  ${snapshotPanel(r)}<div class="sec" style="margin-top:18px"><h2>As of ${esc(lab(r.asOf) || r.asOf || 'Unknown')}</h2><button class="link" data-act="repClear">Clear report</button></div>`;
 };
 
+function snapshotPanel(r) {
+  const h=S().reportHistory||[];
+  if(!h.length)return '<div class="card" style="margin-top:12px"><h3>Report history</h3><p class="sub">Import another report to compare snapshots. Missing records are not proof of account closure.</p></div>';
+  const prev=h[h.length-1], old=new Map();
+  prev.tradelines.forEach(t=>{const k=identity(t);old.set(k,old.has(k)?null:t);});
+  const changes=r.tradelines.filter(t=>r.tradelines.filter(q=>identity(q)===identity(t)).length===1).map(t=>({t,p:old.get(identity(t))})).filter(x=>x.p&&(x.t.balance!==x.p.balance||x.t.status!==x.p.status||x.t.pastDue!==x.p.pastDue||x.t.currentStatus!==x.p.currentStatus));
+  return '<div class="card" style="margin-top:12px"><h3>Report history</h3><p class="sub">'+esc(String(h.length))+' older snapshot(s) saved. Comparing with '+esc(prev.asOf||'undated report')+'.</p>'+changes.map(({t,p})=>'<div class="row"><div class="l wrap"><b>'+esc(t.name)+'</b><span>'+esc(p.status+' → '+t.status)+' · '+esc(p.balance==null?'Unknown':money(p.balance,2))+' → '+esc(t.balance==null?'Unknown':money(t.balance,2))+'</span></div></div>').join('')+(!changes.length?'<p class="sub">No confidently matched changes.</p>':'')+'<p class="sub">Unmatched accounts require review; this comparison does not establish new or closed debt.</p></div>';
+}
 function copy(text) {
   const done = () => { st.msg = 'Prompt copied.'; st.err = ''; PB.render(); };
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback); else fallback();
