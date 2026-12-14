@@ -179,9 +179,18 @@ actions.repImport = () => {
       const history = S().reportHistory || (S().reportHistory=[]);
       if (!history.some(r=>fingerprint(r)===fingerprint(old))) history.push(old);
     }
-    S().report = n; if (!financial && Array.isArray(raw.inquiries)) S().credit.inquiries = hardCount(n); S().sample = false;
+    S().report = n;
+    S().credit=S().credit||{history:[]};S().credit.history=S().credit.history||[];
+    for(const score of n.scores||[]){
+      if(!/^\d{4}-\d{2}-\d{2}$/.test(score.date))continue;
+      const exact=S().credit.history.find(x=>x.date===score.date&&x.score===score.score&&(!x.model||x.model===score.model)&&(!x.bureau||x.bureau===score.bureau));
+      if(exact){if(score.model)exact.model=score.model;if(score.bureau)exact.bureau=score.bureau;}
+      else S().credit.history.push({...score});
+    }
+    S().credit.history.sort((a,b)=>a.date.localeCompare(b.date));
+    if (!financial && Array.isArray(raw.inquiries)) S().credit.inquiries = hardCount(n); S().sample = false;
     st.text = ''; st.importing = false; PB.save();
-    st.msg = `Imported ${n.tradelines.length} account${n.tradelines.length === 1 ? '' : 's'} and ${n.inquiries.length} inquir${n.inquiries.length === 1 ? 'y' : 'ies'}.`;
+    st.msg = `Imported ${n.tradelines.length} account${n.tradelines.length === 1 ? '' : 's'} and ${n.inquiriesKnown===false?'unknown inquiry count':n.inquiries.length+' inquiries'}. ${n.scores?.length||0} reported score(s).`;
   } catch (e) { st.err = e.message; }
   PB.render();
 };
