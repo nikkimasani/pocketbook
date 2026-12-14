@@ -1,0 +1,22 @@
+// node tests/alerts.cjs
+const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const PB={S:()=>({}),esc:s=>String(s),money:n=>'$'+n.toFixed(2),views:{credit:()=>''},actions:{},ui:{}};
+new Function('window',fs.readFileSync(path.join(__dirname,'..','alerts.js'),'utf8'))({PB});
+const a={sourceId:'test-a',name:'Example card',currentStatus:'late60',status:'open',limit:300};
+const older={bureau:'EX',asOf:'2026-01-01',tradelines:[a],scores:[{bureau:'EX',model:'Test model',date:'2026-01-01',score:600}],inquiriesKnown:true,inquiries:[]};
+const newer={bureau:'EX',asOf:'2026-01-12',tradelines:[{...a,currentStatus:'current',limit:400}],scores:[{bureau:'EX',model:'Test model',date:'2026-01-12',score:610}],inquiriesKnown:true,inquiries:[{name:'Example lender',date:'2026-01-11'}]};
+const s={reportHistory:[older],report:newer,accounts:[{id:'c',name:'Example card'}],fix:{obls:[{id:'o',acct:'c',due:'2026-01-12',required:10}],pays:[{key:'p',obl:'o',amount:10,date:'2026-01-12',state:'posted'}]}};
+const events=PB.alerts.build(s,'2026-01-13');
+assert.equal(events.length,6);
+assert.equal(events.filter(e=>e.category==='Credit').length,4);
+assert.equal(events.filter(e=>e.category==='Fix').length,2);
+assert.equal(events.some(e=>e.title.includes('increased 10 points')),true);
+assert.equal(events.some(e=>e.title.includes('obligation fulfilled')),true);
+assert.equal(JSON.stringify(events),JSON.stringify(PB.alerts.build(s,'2026-01-13')));
+assert.equal(PB.alerts.build({...s,reportHistory:[],report:newer},'2026-01-13').filter(e=>e.category==='Credit').length,0);
+assert.equal(PB.alerts.build({...s,report:{...newer,bureau:'TU',scores:[{...newer.scores[0],bureau:'TU'}]}},'2026-01-13').filter(e=>e.category==='Credit').length,0);
+assert.equal(PB.alerts.build({...s,fix:{...s.fix,pays:[...s.fix.pays,{...s.fix.pays[0],state:'reversed'}]}},'2026-01-13').filter(e=>e.category==='Fix').length,0);
+assert.equal(PB.alerts.build({...s,fix:{...s.fix,pays:[{...s.fix.pays[0],state:'submitted'}]}},'2026-01-13').filter(e=>e.category==='Fix').length,0);
+assert.equal(PB.alerts.build({...s,report:{...newer, scores:[{...newer.scores[0],model:'Different model'}]}},'2026-01-13').some(e=>e.title.includes('score')),false);
+assert.equal(PB.alerts.build({...s,reportHistory:[{...older,inquiriesKnown:false}]},'2026-01-13').some(e=>e.title.includes('Inquiry')),false);
+console.log('Local credit alerts tests passed.');
