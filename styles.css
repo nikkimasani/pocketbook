@@ -22,7 +22,7 @@ svg text{font-family:inherit}
 .iconbtn{width:38px;height:38px;border-radius:50%;border:0;background:var(--s2);color:var(--text);display:grid;place-items:center;cursor:pointer;flex:none}
 .iconbtn:hover{background:var(--s3)}
 @media(min-width:1240px){.tabs{display:flex;min-width:0}.tabs button{padding:8px 10px;gap:6px}.acctbar{flex:none}.acctbar .note{display:none}.acctbar .note[data-err=true]{display:inline;color:var(--clay);font-size:12px}#tabbar{display:none!important}.shell{max-width:1200px;padding-bottom:60px}#view{max-width:960px;margin:0 auto}}
-#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;background:rgba(11,17,14,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));padding:8px 8px calc(8px + env(safe-area-inset-bottom))}
+#tabbar{position:fixed;left:0;right:0;bottom:0;z-index:8;background:rgba(11,17,14,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:8px 4px calc(8px + env(safe-area-inset-bottom))}
 #tabbar button{border:0;background:none;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:11px;font-weight:600;padding:2px 0;cursor:pointer;min-width:0}
 #tabbar button span.i{width:44px;height:28px;border-radius:14px;display:grid;place-items:center;transition:background .2s}
 #tabbar button[aria-current=page]{color:var(--text)}
@@ -183,3 +183,5 @@ details.gd li{margin:5px 0}
 .pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .lp-hero{grid-template-columns:1fr;min-height:calc(100vh - 64px - 190px);align-content:center}
 .rowact{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px}.rowact .btn{padding:7px 14px;font-size:13px}
+
+#tabbar button span.i{max-width:100%}.row .l{min-width:0;overflow-wrap:anywhere}.release-label{font-size:10px;color:var(--mute);font-weight:500;letter-spacing:0;white-space:nowrap}
