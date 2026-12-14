@@ -26,7 +26,7 @@ views.connect = () => {
     <div class="tools" style="margin-top:12px"><button class="btn" data-act="sfConnect" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Connecting…' : 'Connect'}</button></div></div>`;
   return `${head}${msg}${PB.plaidCard ? PB.plaidCard() : ''}<div class="card"><h3>SimpleFIN <span class="pill">Connected</span></h3><div class="sub" style="margin-bottom:12px">Synced ${ago(sf.last)}</div>
     <div class="tools"><button class="btn" data-act="sfSync" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Syncing…' : 'Sync now'}</button><button class="btn ghost" data-act="sfOff">Disconnect</button></div></div>
-    ${accts.length ? `<div class="card"><h3>Linked accounts</h3>${accts.map(a => `<div class="row"><div class="l wrap"><b>${esc(a.name)}</b><span>${a.type === 'credit' ? 'credit card' : a.type}${a.type === 'credit' && !a.limit ? ' · add limit' : ''}${a.due ? ' · due ' + new Date(a.due + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}${a.minPay ? ' · min ' + money(a.minPay) : ''}${a.sfid && a.sfn != null ? ' · ' + a.sfn + ' txns' : ''}</span></div><span class="num ${PB.isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="sfEdit" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>` : ''}`;
+    ${accts.length ? `<div class="card"><h3>Linked accounts</h3>${accts.map(a => `<div class="row"><div class="l wrap"><b>${esc(a.name)}</b><span>${a.type === 'credit' ? 'credit card' : a.type}${a.type === 'credit' && !a.limit ? ' · add limit' : ''}${a.due && a.due >= new Date().toISOString().slice(0, 10) ? ' · due ' + new Date(a.due + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}${a.minPay ? ' · min ' + money(a.minPay) : ''}${a.sfid && a.sfn != null ? ' · ' + a.sfn + ' txns' : ''}</span></div><span class="num ${PB.isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="sfEdit" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>` : ''}`;
 };
 
 async function call(body) {
@@ -50,7 +50,7 @@ async function sync(first) {
       if (hit.length === 1) { a = hit[0]; a.sfid = x.id; a.typeLocked = true; nm_++; }
       else { a = { id: uid(), name: nm, type: t, balance: 0, sfid: x.id }; s.accounts.push(a); na++; }
     } else if (!a.typeLocked && a.type !== t) a.type = t;
-    total++; a.raw = bal; a.balance = PB.isDebt(a) ? -bal : bal; a.asOf = x['balance-date'] || null; a.sfn = (x.transactions || []).length;
+    total++; if (!a.pid) { a.raw = bal; a.balance = PB.isDebt(a) ? -bal : bal; } a.asOf = x['balance-date'] || null; a.sfn = (x.transactions || []).length;
     (x.transactions || []).forEach(t => {
       if (t.pending) return; const k = x.id + ':' + t.id; if (have.has(k)) return; have.add(k);
       const amt = parseFloat(t.amount); if (isNaN(amt)) return;

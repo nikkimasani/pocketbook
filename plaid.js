@@ -81,7 +81,8 @@ async function syncItem(it) {
       }
     } else if (!a.typeLocked && a.type !== t) a.type = t;
     a.item = it.id; total++;
-    a.raw = PB.isDebt(a) ? -x.current : x.current; a.balance = x.current;
+    const v = !PB.isDebt(a) && typeof x.available === 'number' ? x.available : x.current;
+    a.raw = PB.isDebt(a) ? -v : v; a.balance = v; a.asOf = new Date().toISOString().slice(0, 10);
     if (typeof x.limit === 'number' && x.limit > 0 && a.type === 'credit') a.limit = x.limit;
     const c = credit[x.account_id];
     if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = !!c.overdue; }
