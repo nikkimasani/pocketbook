@@ -42,25 +42,41 @@ function normalize(o) {
   if (!o || typeof o !== 'object' || !Array.isArray(o.tradelines)) throw new Error('This does not look like a credit report summary.');
   const lines = [];
   o.tradelines.forEach(x => {
-    if (!x || !x.name) return;
+    if (!x || (!x.name && x.kind !== 'collection')) return;
     const kind = KIND.includes(x.kind) ? x.kind : 'other';
     let status = STAT.includes(x.status) ? x.status : (kind === 'collection' ? 'collection' : 'open');
-    const t = { id: uid(), name: String(x.name).slice(0, 70), kind, status, balance: Math.abs(num(x.balance) || 0) };
+    const t = { id: uid(), name: String(x.name || 'Unidentified collection').slice(0, 70), kind, status, balance: num(x.balance) == null ? null : Math.abs(num(x.balance)) };
     if (num(x.limit) > 0) t.limit = num(x.limit);
     if (num(x.past_due) > 0) t.pastDue = num(x.past_due);
     if (dpart(x.opened)) t.opened = dpart(x.opened);
     if (dpart(x.last_reported)) t.reported = dpart(x.last_reported);
     const wl = String(x.worst_late == null ? '' : x.worst_late).replace(/\s/g, ''); if (LATE.includes(wl) && wl !== 'none') t.late = wl;
     const b = Array.isArray(x.bureaus) ? x.bureaus.map(v => String(v).toUpperCase()).filter(v => BUR.includes(v)) : []; if (b.length) t.bureaus = [...new Set(b)];
+    if (['late30','late60','late90','current'].includes(x.current_status)) t.currentStatus = x.current_status;
+    if (Array.isArray(x.payment_history)) t.paymentHistory = x.payment_history.filter(p => p && /^\d{4}-\d{2}$/.test(p.period) && typeof p.status === 'string').map(p => ({period:p.period,status:p.status.slice(0,100)}));
+    if (typeof x.account_id === 'string' && /^[a-zA-Z0-9_-]{1,80}$/.test(x.account_id)) t.sourceId = x.account_id;
     lines.push(t);
   });
   if (!lines.length) throw new Error('No accounts found in that reply.');
   const inq = (Array.isArray(o.inquiries) ? o.inquiries : []).filter(x => x && (x.name || x.date)).map(x => ({ date: dpart(x.date) || '', name: String(x.name || 'Unknown').slice(0, 60) })).slice(0, 80);
-  return { asOf: dpart(o.as_of) && o.as_of.length === 10 ? o.as_of : PB.today(), tradelines: lines, inquiries: inq };
+  return { asOf: dpart(o.as_of), tradelines: lines, inquiries: inq, source: 'manual_import' };
 }
 function matchAcct(t) {
-  const k = l4(t.name), kk = key(t.name);
-  return S().accounts.find(a => { const ak = l4(a.name); if (k && ak) return k === ak; if (!k && !ak) { const an = key(a.name); return an && kk && (an.includes(kk) || kk.includes(an)); } return false; }) || null;
+  if (t.accountId) return S().accounts.find(a => a.id === t.accountId) || null;
+  // Never infer ownership from a partial name or an unverified last four.
+  return null;
+}
+function identity(t) { return JSON.stringify([t.sourceId || null,key(t.name),t.kind,t.opened || null,t.limit ?? null,t.kind === 'collection' ? t.balance : null]); }
+function fromFinance(o) {
+  if (!Array.isArray(o.accounts)) throw new Error('No financial accounts found.');
+  const date = o.credit && Array.isArray(o.credit.scores) ? o.credit.scores.map(s=>s.date).filter(Boolean).sort().pop() : null;
+  return { pocketbook_report:1, as_of:date || null, tradelines:o.accounts.filter(a=>a && (['credit','loan'].includes(a.type)||a.status==='collections'||a.status==='chargeoff') && (a.bureau_balance!=null||a.status)).map(a=>({
+    name:a.name,kind:a.status==='collections'?'collection':a.type==='credit'?'card':'personal',
+    status:a.status==='collections'?'collection':a.status==='chargeoff'?'chargeoff':'open',
+    balance:a.bureau_balance ?? a.balance ?? null,limit:a.limit,past_due:a.past_due,
+    opened:a.opened_year?String(a.opened_year):null,last_reported:a.as_of,current_status:a.status,
+    bureaus:[],account_id:a.account_id
+  })),inquiries:[] };
 }
 const isOpen = t => t.status === 'open';
 const isBad = t => t.status === 'collection' || t.status === 'chargeoff' || t.kind === 'collection';
@@ -78,17 +94,17 @@ function pills(t, extra) {
 function line(t, withActions) {
   const m = matchAcct(t), un = withActions && isOpen(t) && !m && !t.notmine && t.kind !== 'collection';
   const sub = [KLAB[t.kind], t.opened ? 'opened ' + lab(t.opened) : '', t.limit ? 'limit ' + money(t.limit) : '', t.bureaus ? t.bureaus.join(' · ') : ''].filter(Boolean).join(' · ');
-  const acts = withActions ? `<div class="rowact">${un && isDebtKind(t.kind) ? `<button class="btn ghost" data-act="repToAccts" data-id="${t.id}">Add to Accounts</button>` : ''}<button class="btn ghost" data-act="repMine" data-id="${t.id}">${t.notmine ? 'Mine after all' : 'Not mine'}</button></div>` : '';
-  return `<div class="row"><div class="l wrap"><b>${esc(t.name)}</b><span>${esc(sub)}</span>${pills(t, un ? '<span class="pill w">Not in Accounts</span>' : '')}</div><span class="num ${isBad(t) ? 'neg' : ''}">${money(t.balance, 0)}</span></div>${acts}`;
+  const acts = withActions ? `<div class="rowact">${!m && !t.notmine && (un || isBad(t)) ? `<button class="btn ghost" data-act="repLink" data-id="${esc(t.id)}">Link existing account</button>${t.balance != null ? `<button class="btn ghost" data-act="repToAccts" data-id="${esc(t.id)}">Review & add to Fix</button>` : ''}` : m ? `<span class="pill">Linked to account</span>` : ''}<button class="btn ghost" data-act="repMine" data-id="${t.id}">${t.notmine ? 'Mine after all' : 'Not mine'}</button></div>` : '';
+  return `<div class="row"><div class="l wrap"><b>${esc(t.name)}</b><span>${esc(sub)}</span>${pills(t, un ? '<span class="pill w">Not in Accounts</span>' : '')}</div><span class="num ${isBad(t) ? 'neg' : ''}">${t.balance == null ? 'Unknown' : money(t.balance, 2)}</span></div>${acts}`;
 }
 
 views.report = () => {
   const r = S().report, m = st.err ? `<div class="banner" role="alert"><span class="neg">${esc(st.err)}</span></div>` : st.msg ? `<div class="banner info"><span>${esc(st.msg)}</span></div>` : '';
-  const head = `<div class="pagehead"><h1>Report</h1><div class="tools">${r && !st.importing ? '<button class="btn ghost" data-act="repNew">Update</button>' : ''}<button class="btn" data-act="repManual">Add</button></div></div>`;
+  const head = `<div class="pagehead"><h1>Credit reports</h1><div class="tools">${r && !st.importing ? '<button class="btn ghost" data-act="repNew">Update</button>' : ''}<button class="btn" data-act="repManual">Add</button></div></div>`;
   const importer = `<div class="card"><h3>${r ? 'Update report' : 'Import your report'}</h3>
     <p><span class="stepn">1</span><b>Pull your free reports</b></p>
     <p style="margin:0 0 14px"><a class="btn ghost" href="https://www.annualcreditreport.com" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">annualcreditreport.com</a></p>
-    <p><span class="stepn">2</span><b>Copy the prompt</b> and give it to your AI with the report text. Remove your SSN, birth date and addresses first.</p>
+    <p><b>Import a saved JSON report or Pocketbook export</b></p><p><button class="btn ghost" data-act="repFile">Choose JSON or TXT file</button></p><p class="sub">Raw PDF statements and unstructured text are not parsed by this version. No live bureau connection is active.</p><p><span class="stepn">2</span><b>Copy the prompt</b> and give it to your AI with the report text. Remove your SSN, birth date and addresses first.</p>
     <p style="margin:0 0 14px"><button class="btn ghost" data-act="repCopy">Copy prompt</button></p>
     <p><span class="stepn">3</span><b>Paste the reply</b></p>
     <textarea id="rep_txt" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the JSON here">${esc(st.text)}</textarea>
@@ -122,27 +138,67 @@ actions.repCancel = () => { st.importing = false; st.err = ''; PB.render(); };
 actions.repImport = () => {
   keep(); st.err = st.msg = '';
   try {
-    const n = normalize(readJson(st.text)), old = S().report, flagged = new Set(old ? old.tradelines.filter(t => t.notmine).map(t => key(t.name)) : []);
-    n.tradelines.forEach(t => { if (flagged.has(key(t.name))) t.notmine = true; });
-    S().report = n; S().credit.inquiries = hardCount(n); S().sample = false;
+    const raw = readJson(st.text), financial = raw.pocketbook_import === 1, n = normalize(financial ? fromFinance(raw) : raw), old = S().report;
+    if (financial) n.source = 'financial_export';
+    const previous = old ? old.tradelines : [];
+    n.tradelines.forEach(t => {
+      const hits = previous.filter(p => identity(p) === identity(t));
+      if (hits.length === 1 && n.tradelines.filter(p=>identity(p)===identity(t)).length===1) {
+        t.id=hits[0].id; if(hits[0].notmine) t.notmine=true;
+        if(hits[0].accountId) t.accountId=hits[0].accountId;
+      }
+    });
+    const fingerprint = r => JSON.stringify([r.asOf,r.source,r.tradelines.map(t=>[identity(t),t.status,t.balance,t.pastDue,t.reported,t.currentStatus,t.paymentHistory]),r.inquiries]);
+    if (old && fingerprint(old) !== fingerprint(n)) {
+      const history = S().reportHistory || (S().reportHistory=[]);
+      if (!history.some(r=>fingerprint(r)===fingerprint(old))) history.push(old);
+    }
+    S().report = n; if (!financial) S().credit.inquiries = hardCount(n); S().sample = false;
     st.text = ''; st.importing = false; PB.save();
     st.msg = `Imported ${n.tradelines.length} account${n.tradelines.length === 1 ? '' : 's'} and ${n.inquiries.length} inquir${n.inquiries.length === 1 ? 'y' : 'ies'}.`;
   } catch (e) { st.err = e.message; }
   PB.render();
 };
 actions.repMine = el => { const t = (S().report || { tradelines: [] }).tradelines.find(x => x.id === el.dataset.id); if (!t) return; t.notmine = !t.notmine; PB.save(); PB.render(); };
+function applyToFix(t,a) {
+  const status = t.status === 'collection' ? 'collections' : t.status === 'chargeoff' ? 'chargeoff' : t.currentStatus;
+  const old = a.fx || {};
+  // Older bureau information must not overwrite a newer report or live balance.
+  if (old.asOf && (!t.reported || old.asOf > t.reported)) return;
+  a.fx = {...old,bureau:t.balance,pastDue:t.pastDue ?? null,asOf:t.reported || S().report.asOf || null,verified:false};
+  if (status) a.fx.status=status;
+  if (!a.limit && t.limit && a.type==='credit') a.limit=t.limit;
+}
+actions.repLink = el => {
+  const t=S().report?.tradelines.find(x=>x.id===el.dataset.id);
+  if(!t||t.notmine||matchAcct(t))return;
+  const choices=S().accounts.filter(a=>['credit','loan'].includes(a.type));
+  if(!choices.length)return alert('No debt accounts to link.');
+  PB.ask('Verify the matching account', [{n:'acct',l:'Choose the same account (verify lender and identifier)',opts:[{v:'',t:'Select account'},...choices.map(a=>({v:a.id,t:a.name+' | '+(a.balance==null?'Unknown':money(a.balance,2))+' | opened '+(a.opened||'unknown')}))]}],v=>{
+    const a=choices.find(a=>a.id===v.acct);if(!a)return false;
+    if(S().report.tradelines.some(x=>x.id!==t.id&&x.accountId===a.id)) {alert('This account is already linked to a report entry. Review duplicates first.');return false;}
+    t.accountId=a.id;applyToFix(t,a);S().sample=false;PB.save();PB.render();
+  });
+};
 actions.repToAccts = el => {
-  const t = (S().report || { tradelines: [] }).tradelines.find(x => x.id === el.dataset.id); if (!t) return;
-  const type = (t.kind === 'card' || t.kind === 'store') ? 'credit' : 'loan', a = { id: uid(), name: t.name, type, balance: t.balance };
-  if (t.limit && type === 'credit') a.limit = t.limit; if (t.opened) a.opened = +t.opened.slice(0, 4);
-  S().accounts.push(a); S().sample = false; PB.save(); st.msg = `Added ${t.name} to Accounts.`; PB.render();
+  const t=S().report?.tradelines.find(x=>x.id===el.dataset.id);
+  if(!t||t.notmine||matchAcct(t)||t.balance==null||(!isOpen(t)&&!isBad(t)))return;
+  if(!confirm('Confirm this is your separate debt and not a duplicate of an existing account or collection. A reported balance is not a live balance.'))return;
+  const type=['card','store'].includes(t.kind)?'credit':'loan',a={id:uid(),name:t.name,type,balance:t.balance,balanceSource:'credit_report'};
+  if(t.opened)a.opened=+t.opened.slice(0,4);
+  t.accountId=a.id;applyToFix(t,a);S().accounts.push(a);S().sample=false;PB.save();st.msg='Added reported debt to Fix; verify current balance and ownership.';PB.render();
+};
+actions.repFile = () => {
+  const input=document.createElement('input');input.type='file';input.accept='.json,.txt,application/json,text/plain';
+  input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error('File exceeds 5 MB.');st.text=await file.text();st.importing=true;st.err='';st.msg='File loaded; review and import.';}catch(e){st.err=e.message;}PB.render();};input.click();
 };
 actions.repManual = () => {
   PB.ask('Add to report', [{ n: 'name', l: 'Creditor and last 4 digits' }, { n: 'kind', l: 'Type', opts: KIND.map(k => ({ v: k, t: KLAB[k] })) }, { n: 'status', l: 'Status', opts: STAT.map(s => ({ v: s, t: s[0].toUpperCase() + s.slice(1) })) }, { n: 'balance', l: 'Balance', t: 'number', v: 0 }, { n: 'limit', l: 'Credit limit (optional)', t: 'number' }], v => {
     if (!v.name || !v.name.trim()) return false;
-    const t = { id: uid(), name: v.name.trim().slice(0, 70), kind: v.kind, status: v.status, balance: Math.abs(isNaN(v.balance) ? 0 : v.balance) }; if (v.limit > 0) t.limit = v.limit;
+    const t = { id: uid(), name: v.name.trim().slice(0, 70), kind: v.kind, status: v.status, balance: num(v.balance)==null ? null : Math.abs(v.balance) }; if (v.limit > 0) t.limit = v.limit;
     const r = S().report || (S().report = { asOf: PB.today(), tradelines: [], inquiries: [] }); r.tradelines.push(t); S().sample = false; PB.save(); st.importing = false; PB.render();
   });
 };
-actions.repClear = () => { if (!confirm('Clear the credit report from Pocketbook?')) return; delete S().report; PB.save(); st.msg = ''; PB.render(); };
+actions.repClear = () => { if (!confirm('Clear the credit report from Pocketbook?')) return; delete S().report; delete S().reportHistory; PB.save(); st.msg = ''; PB.render(); };
+const creditView=views.credit; if(creditView) views.credit=()=>'<div class="card" style="margin-bottom:12px"><h3>Credit report and debt discovery</h3><p class="sub">Import reported accounts, review new debts and link them to Fix. Live bureau access is not configured.</p><button class="btn" data-go="report">Open credit reports</button></div>'+creditView();
 })();
