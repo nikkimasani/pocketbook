@@ -66,6 +66,7 @@ function finish(publicToken, meta) {
 // ---------- sync ----------
 async function syncItem(it) {
   const s = S(), res = await call({ action: 'sync', access_token: it.token, cursor: it.cursor || '' });
+  if(S()!==s||!items().includes(it))throw Error('Connection changed during sync. Retry after unlocking.');
   let nt = 0, total = 0, merged = 0;
   const credit = {}; (res.credit || []).forEach(c => { credit[c.account_id] = c; });
   (res.accounts || []).forEach(x => {
@@ -73,7 +74,7 @@ async function syncItem(it) {
     const debt = t === 'credit' || t === 'loan';
     let a = s.accounts.find(q => q.pid === x.account_id);
     if (!a) {
-      const hit = x.mask ? s.accounts.filter(q => !q.pid && l4(q.name) === x.mask && PB.isDebt(q) === debt) : [];
+      const norm=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,''); const inst=norm(it.inst); const hit=x.mask&&inst&&inst!=='bank'?s.accounts.filter(q=>!q.pid&&l4(q.name)===x.mask&&q.type===t&&norm(q.name).startsWith(inst)):[];
       if (hit.length === 1) { a = hit[0]; a.pid = x.account_id; a.typeLocked = true; merged++; }
       else {
         const base = String(x.name || x.official || 'Account'), nm = ((base.toLowerCase().includes(it.inst.toLowerCase()) ? '' : it.inst + ' ') + base + (x.mask ? ' (' + x.mask + ')' : '')).replace(/\s+/g, ' ').trim();
@@ -81,26 +82,12 @@ async function syncItem(it) {
       }
     } else if (!a.typeLocked && a.type !== t) a.type = t;
     a.item = it.id; total++;
-    const v = !PB.isDebt(a) && typeof x.available === 'number' ? x.available : x.current;
-    a.raw = PB.isDebt(a) ? -v : v; a.balance = v; a.asOf = new Date().toISOString().slice(0, 10);
+    const v=x.current; a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null; a.asOf=Date.now();a.balanceSource='plaid';
     if (typeof x.limit === 'number' && x.limit > 0 && a.type === 'credit') a.limit = x.limit;
     const c = credit[x.account_id];
     if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = !!c.overdue; }
   });
-  // Fold duplicates: an account from SimpleFIN or an import with the same last 4 digits as a Plaid account is the same account.
-  let folded = 0;
-  s.accounts.filter(a => a.pid && a.item === it.id).forEach(a => {
-    const k = l4(a.name); if (!k) return;
-    s.accounts.filter(d => d !== a && !d.pid && l4(d.name) === k).forEach(d => {
-      if (d.sfid && !a.sfid) a.sfid = d.sfid;
-      if (!a.limit && d.limit) a.limit = d.limit;
-      if (a.apr == null && d.apr != null) a.apr = d.apr;
-      const keys = new Set(s.txns.filter(t => t.acct === a.id).map(t => t.date + '|' + (+t.amount).toFixed(2)));
-      s.txns = s.txns.filter(t => { if (t.acct !== d.id) return true; const key = t.date + '|' + (+t.amount).toFixed(2); if (keys.has(key)) return false; keys.add(key); t.acct = a.id; return true; });
-      s.accounts = s.accounts.filter(q => q !== d); folded++;
-    });
-  });
-  merged += folded;
+  // Do not delete accounts or move obligations based on matching last four digits.
   const byPid = {}; s.accounts.forEach(a => { if (a.pid) byPid[a.pid] = a; });
   const other = new Set(s.txns.filter(t => t.sfid && !String(t.sfid).startsWith('pl:')).map(cKey));
   const have = new Set(s.txns.map(t => t.sfid).filter(Boolean));
@@ -129,7 +116,7 @@ actions.plRemove = el => {
   if (!confirm(`Remove ${it.inst}? Your accounts and history stay in Pocketbook.`)) return;
   run(async () => {
     try { await call({ action: 'remove', access_token: it.token }); } catch (e) { /* already gone at Plaid: still remove locally */ }
-    const s = S(); s.plaid.items = s.plaid.items.filter(i => i !== it); s.accounts.forEach(a => { if (a.item === it.id) { delete a.pid; delete a.item; } }); PB.save(); st.msg = 'Removed.';
+    const s = S(); s.plaid.items = s.plaid.items.filter(i => i !== it); s.accounts.forEach(a => { if (a.item === it.id) { delete a.pid; delete a.item; if(a.sfid&&a.sfSnapshot){a.raw=a.sfSnapshot.raw;a.balance=PB.isDebt(a)?-a.raw:a.raw;a.balanceAvailable=PB.isDebt(a)?null:a.sfSnapshot.available;a.asOf=a.sfSnapshot.asOf;a.balanceSource='simplefin';} } }); PB.save(); st.msg = 'Removed.';
   });
 };
 
