@@ -181,6 +181,7 @@ const views = {
     const h = S.credit.history, last = h[h.length - 1], prev = h[h.length - 2], f = creditFactors(), u = utilization();
     const delta = last && prev ? last.score - prev.score : 0;
     return `<div class="pagehead"><h1>Credit</h1><div class="tools"><button class="btn ghost" data-go="report">Report</button><button class="btn" data-act="logScore">Log score</button></div></div>
+    ${(() => { const d = last ? Math.floor((Date.now() - new Date(last.date + 'T00:00:00')) / 86400000) : null; return d == null || d > 30 ? `<div class="banner"><span>${last ? 'Last score logged ' + d + ' days ago.' : 'No score logged yet.'}</span><button class="link" data-act="logScore">Log this month</button></div>` : ''; })()}
     <div class="grid g2"><div class="card hero"><h3>Score</h3>${last ? gauge(last.score, true, delta) + `<div class="sub" style="text-align:center">${last.date}</div>` : '<div class="empty">No score yet.</div>'}</div>
     <div class="card"><h3>History</h3>${trend(h.slice(-8), true)}</div></div>
     <div class="sec"><h2>Factors</h2><button class="link" data-act="creditFacts">Edit</button></div>

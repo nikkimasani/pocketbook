@@ -16,17 +16,17 @@ const ago = t => { if (!t) return 'never'; const m = Math.round((Date.now() - t)
 
 views.connect = () => {
   const s = S(), sf = s.sf;
-  const accts = s.accounts.filter(a => a.sfid);
+  const accts = s.accounts.filter(a => a.sfid || a.pid);
   const head = `<div class="pagehead"><h1>Connect</h1></div>`;
   const msg = (st.err ? `<div class="banner" role="alert"><span class="neg">${esc(st.err)}</span></div>` : '') + (st.msg ? `<div class="banner info"><span>${esc(st.msg)}</span></div>` : '');
-  if (!sf) return `${head}${msg}<div class="card"><h3>SimpleFIN Bridge</h3>
+  if (!sf) return `${head}${msg}${PB.plaidCard ? PB.plaidCard() : ''}<div class="card"><h3>SimpleFIN Bridge</h3>
     <p><span class="stepn">1</span><b>Link your banks</b></p><p style="margin:0 0 14px"><a class="btn ghost" href="https://bridge.simplefin.org/simplefin/create" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;color:var(--text)">Open SimpleFIN</a></p>
     <p><span class="stepn">2</span><b>Paste the setup token</b></p>
     <textarea id="sf_tok" rows="3" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Setup token"></textarea>
     <div class="tools" style="margin-top:12px"><button class="btn" data-act="sfConnect" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Connecting…' : 'Connect'}</button></div></div>`;
-  return `${head}${msg}<div class="card"><h3>SimpleFIN <span class="pill">Connected</span></h3><div class="sub" style="margin-bottom:12px">Synced ${ago(sf.last)}</div>
+  return `${head}${msg}${PB.plaidCard ? PB.plaidCard() : ''}<div class="card"><h3>SimpleFIN <span class="pill">Connected</span></h3><div class="sub" style="margin-bottom:12px">Synced ${ago(sf.last)}</div>
     <div class="tools"><button class="btn" data-act="sfSync" ${st.busy ? 'disabled' : ''}>${st.busy ? 'Syncing…' : 'Sync now'}</button><button class="btn ghost" data-act="sfOff">Disconnect</button></div></div>
-    ${accts.length ? `<div class="card"><h3>Linked accounts</h3>${accts.map(a => `<div class="row"><div class="l wrap"><b>${esc(a.name)}</b><span>${a.type === 'credit' ? 'credit card' : a.type}${a.type === 'credit' && !a.limit ? ' · add limit' : ''}${a.sfn != null ? ' · ' + a.sfn + ' txns' : ''}</span></div><span class="num ${PB.isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="sfEdit" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>` : ''}`;
+    ${accts.length ? `<div class="card"><h3>Linked accounts</h3>${accts.map(a => `<div class="row"><div class="l wrap"><b>${esc(a.name)}</b><span>${a.type === 'credit' ? 'credit card' : a.type}${a.type === 'credit' && !a.limit ? ' · add limit' : ''}${a.due ? ' · due ' + new Date(a.due + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : ''}${a.minPay ? ' · min ' + money(a.minPay) : ''}${a.sfid && a.sfn != null ? ' · ' + a.sfn + ' txns' : ''}</span></div><span class="num ${PB.isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="sfEdit" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>` : ''}`;
 };
 
 async function call(body) {
@@ -38,6 +38,7 @@ async function sync(first) {
   const org = {}; (res.connections || []).forEach(c => { org[c.conn_id] = c.name; });
   let na = 0, nt = 0, nm_ = 0, total = 0;
   const have = new Set(s.txns.map(t => t.sfid).filter(Boolean));
+  const plk = new Set(s.txns.filter(t => String(t.sfid || '').startsWith('pl:')).map(t => t.acct + '|' + t.date + '|' + (+t.amount).toFixed(2)));
   (res.accounts || []).forEach(x => {
     const bal = parseFloat(x.balance); if (isNaN(bal)) return;
     const nm = ((org[x.conn_id] ? org[x.conn_id] + ' ' : '') + (x.name || 'Account')).replace(/\s+/g, ' ').trim();
@@ -54,7 +55,8 @@ async function sync(first) {
       if (t.pending) return; const k = x.id + ':' + t.id; if (have.has(k)) return; have.add(k);
       const amt = parseFloat(t.amount); if (isNaN(amt)) return;
       const desc = String(t.description || 'Transaction').slice(0, 80);
-      s.txns.push({ id: uid(), sfid: k, date: day(t.posted || Date.now() / 1000), desc, amount: amt, cat: PB.guess(desc, amt), acct: a.id }); nt++;
+      const dd = day(t.posted || Date.now() / 1000); if (plk.has(a.id + '|' + dd + '|' + amt.toFixed(2))) return;
+      s.txns.push({ id: uid(), sfid: k, date: dd, desc, amount: amt, cat: PB.guess(desc, amt), acct: a.id }); nt++;
     });
   });
   s.txns.sort((p, q) => q.date.localeCompare(p.date));
