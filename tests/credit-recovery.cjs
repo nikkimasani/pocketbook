@@ -49,3 +49,12 @@ assert.equal(ib.applyPayment(bank,next,12,'2026-01-13'),true);
 assert.equal(PB.fix.remaining(next),0);
 assert.equal(ib.applyPayment(bank,next,12,'2026-01-13'),false);
 console.log('Financial inbox regression tests passed.');
+
+const historical=PB.creditReport.normalize({pocketbook_report:1,as_of:'2026-01-01',bureau:'EX',scores:[{score:650,date:'2026-01-01',model:'Example score model',bureau:'EX'}],tradelines:[{name:'Example card',kind:'card',status:'open',balance:200,current_status:'late60',payment_history:[{period:'2025-11',status:'OK'},{period:'2025-12',status:'60Late'}]}],inquiries:null});
+assert.equal(historical.bureau,'EX');
+assert.equal(historical.scores[0].model,'Example score model');
+assert.equal(historical.inquiriesKnown,false);
+assert.equal(historical.tradelines[0].paymentHistory.length,2);
+assert.equal(PB.creditReport.paymentHistory(historical.tradelines[0]).includes('60Late'),true);
+assert.equal(PB.creditReport.fromFinance({accounts:[]}).inquiries,null);
+console.log('Credit history regression tests passed.');
