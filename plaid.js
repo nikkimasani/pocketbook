@@ -83,9 +83,12 @@ async function syncItem(it) {
     } else if (!a.userTypeLocked && a.type !== t) {a.type=t;a.typeLocked=false;}
     a.item = it.id; total++;
     const v=x.current,mode=res.balance_mode||'unknown';
-    if(a.balance!==v)changed++;
-    a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null;
-    a.asOf=mode==='live'?Date.now():null;a.retrievedAt=Date.now();a.balanceMode=mode;a.balanceSource='plaid';a.providerType=x.type||null;a.providerSubtype=x.subtype||null;
+    if(mode==='live'||a.balanceMode!=='live'){
+      if(a.balance!==v)changed++;
+      a.raw=PB.isDebt(a)?-v:v; a.balance=v; a.balanceAvailable=!PB.isDebt(a)&&Number.isFinite(x.available)?x.available:null;
+      a.asOf=mode==='live'?Date.now():null;a.balanceMode=mode;
+    }
+    a.retrievedAt=Date.now();a.lastBalanceRequestMode=mode;a.balanceSource='plaid';a.providerType=x.type||null;a.providerSubtype=x.subtype||null;
     if (typeof x.limit === 'number' && x.limit > 0 && a.type === 'credit') a.limit = x.limit;
     const c = credit[x.account_id];
     if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = typeof c.overdue==='boolean'?c.overdue:null; a.liabilityRetrievedAt=Date.now(); a.statementBalance=typeof c.stmt==='number'?c.stmt:null; a.lastPaymentAmount=typeof c.last_payment_amount==='number'?c.last_payment_amount:null; a.lastPaymentDate=c.last_payment_date||null; }
