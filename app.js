@@ -47,6 +47,23 @@ const save = () => { if (window.PB && PB.onSave) PB.onSave(S); };
 const acct = id => S.accounts.find(a => a.id === id);
 
 // ---------- derived ----------
+function mergeAccounts(s,keepId,dropId){
+ const a=s.accounts.find(x=>x.id===keepId),b=s.accounts.find(x=>x.id===dropId);
+ if(!a||!b||a===b||a.type!==b.type)throw Error('Select two records for the same account and account type.');
+ if((a.pid&&b.pid&&a.pid!==b.pid)||(a.sfid&&b.sfid&&a.sfid!==b.sfid))throw Error('Different active provider IDs: verify the connection before merging.');
+ if((b.pid||b.sfid)&&!(a.pid||a.sfid))throw Error('Keep the linked bank record, not the manual copy.');
+ const f=s.fix;
+ if(f?.obls?.some(o=>o.acct===b.id&&f.obls.some(q=>q.acct===a.id&&q.due===o.due)))throw Error('Both records have obligations for the same date. Review their terms before merging.');
+ if(f?.cases?.some(x=>x.acct===a.id)&&f.cases.some(x=>x.acct===b.id))throw Error('Both records have hardship cases. Review those before merging.');
+ const archives=s.accountMergeHistory||(s.accountMergeHistory=[]);archives.push({kept:a.id,removed:{...b},date:new Date().toISOString()});
+ for(const k of ['pid','sfid','sfConn','sfSnapshot','item','limit','apr','opened'])if(a[k]==null&&b[k]!=null)a[k]=b[k];
+ if(b.fx&&(!a.fx||(!a.fx.asOf&&b.fx.asOf)||(b.fx.asOf&&a.fx.asOf&&b.fx.asOf>a.fx.asOf)))a.fx={...a.fx,...b.fx};
+ for(const t of s.txns)if(t.acct===b.id)t.acct=a.id;
+ for(const k of ['obls','cases','msgs'])for(const x of f?.[k]||[])if(x.acct===b.id)x.acct=a.id;
+ for(const r of [s.report,...(s.reportHistory||[])])for(const t of r?.tradelines||[])if(t.accountId===b.id)t.accountId=a.id;
+ s.accounts=s.accounts.filter(x=>x.id!==b.id);
+ return a;
+}
 function netWorth() { return S.accounts.reduce((s, a) => s + (isDebt(a) ? -a.balance : a.balance), 0); }
 function monthTxns(m) { return S.txns.filter(t => monthOf(t.date) === m); }
 function spendByCat(m) { const o = {}; monthTxns(m).filter(t => t.amount < 0 && t.cat !== 'Income').forEach(t => o[t.cat] = (o[t.cat] || 0) - t.amount); return o; }
@@ -174,7 +191,7 @@ const views = {
   accounts() {
     const grp = (t, title) => { const l = S.accounts.filter(a => t.includes(a.type)); if (!l.length) return ''; return `<div class="card" style="margin-bottom:14px"><h3>${title}</h3>${l.map(a => `<div class="row"><span class="av" style="background:${isDebt(a) ? 'var(--clay2)' : 'var(--green2)'};color:${isDebt(a) ? 'var(--clay)' : 'var(--green)'}">${ic(isDebt(a) ? 'card' : 'accounts', 20)}</span><div class="l"><b>${esc(a.name)}</b><span>${a.type}${a.limit ? ' · limit ' + money(a.limit) : ''}${a.apr ? ' · ' + a.apr + '% APR' : ''}</span>${PB.balanceSourceDetails?`<span class="sub">${esc(PB.balanceSourceDetails(a))}</span>`:''}</div><span class="num ${isDebt(a) ? 'neg' : ''}">${money(a.balance, 2)}</span><button class="x" data-act="editAcct" data-id="${a.id}" aria-label="Edit">✎</button></div>`).join('')}</div>`; };
     return `<div class="pagehead"><h1>Accounts</h1><div class="tools"><button class="btn ghost" data-go="connect">Connect</button><button class="btn" data-act="addAcct">Add</button></div></div>
-    ${grp(['checking', 'savings', 'invest'], 'Cash and savings')}${grp(['credit'], 'Credit cards')}${grp(['loan'], 'Loans') || ''}
+    <div class="card" style="margin-bottom:12px"><h3>Repair account records</h3><p class="sub">If a linked account and an imported account are the same, combine them without adding their balances. Keep the linked record. Review bank freshness before relying on totals.</p><button class="btn" data-act="mergeAccounts">Merge duplicate accounts</button> <button class="btn ghost" data-go="report">Import credit history</button></div>${grp(['checking', 'savings', 'invest'], 'Cash and savings')}${grp(['credit'], 'Credit cards')}${grp(['loan'], 'Loans') || ''}
     ${S.accounts.length ? '' : '<div class="card empty">No accounts yet.</div>'}`;
   },
   credit() {
@@ -208,7 +225,7 @@ function render() {
   const sh = $('#sheet');
   if (ui.more) {
     const items = MORE.map(k => { const n = NAV.find(x => x[0] === k); return `<button class="q" data-go="${k}"><span class="c">${ic(n[2])}</span>${n[1]}</button>`; }).concat([`<button class="q" data-act="lockNow"><span class="c">${ic('lock')}</span>Lock</button>`, `<button class="q" data-act="signOutNow"><span class="c">${ic('out')}</span>Sign out</button>`]);
-    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v14 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
+    sh.hidden = false; sh.innerHTML = `<div class="pane"><div class="grab"></div><div class="sgrid">${items.join('')}</div><div class="sub" style="padding:12px;text-align:center">Pocketbook v15 · <button class="link" data-act="checkUpdate">Check for update</button></div></div>`;
   } else { sh.hidden = true; sh.innerHTML = ''; }
   document.title = (NAV.find(n => n[0] === ui.tab) || [0, 'Home'])[1] + ' · Pocketbook';
   const q = $('#q'); if (q) q.oninput = e => { ui.q = e.target.value; const pos = e.target.selectionStart; render(); const n = $('#q'); n.focus(); n.setSelectionRange(pos, pos); };
@@ -242,6 +259,13 @@ function parseCsv(text) {
 function guess(d, amt) { d = d.toLowerCase(); if (amt > 0) return 'Income'; const m = [['Groceries', /grocer|market|kroger|heb|aldi|whole foods|trader/], ['Dining', /restaurant|cafe|coffee|pizza|taco|grill|doordash|uber eats/], ['Transport', /gas|fuel|shell|uber|lyft|parking|transit/], ['Utilities', /electric|water|internet|phone|utility/], ['Health', /pharm|clinic|dental|doctor/], ['Home', /rent|mortgage|home|hardware/], ['Fun', /netflix|spotify|movie|game|stream/], ['Travel', /airline|hotel|airbnb/]]; for (const [c, r] of m) if (r.test(d)) return c; return 'Other'; }
 
 const actions = {
+  mergeAccounts(){
+    const opts=[{v:'',t:'Choose account'},...S.accounts.map(a=>({v:a.id,t:a.name+' | '+a.type+' | '+money(a.balance,2)+' | '+(a.pid||a.sfid?'Linked':'Manual/imported')}))];
+    ask('Merge only verified duplicate accounts',[{n:'keep',l:'Keep this account and its balance',opts},{n:'drop',l:'Merge this duplicate into the kept account',opts},{n:'verified',l:'Are these the same real account?',opts:[{v:'no',t:'Not sure'},{v:'yes',t:'Yes, verified'}]}],v=>{
+      if(v.verified!=='yes')return false;
+      try{mergeAccounts(S,v.keep,v.drop);save();render();}catch(e){alert(e.message);return false;}
+    });
+  },
   openMore() { ui.more = true; render(); },
   async checkUpdate() { if(!navigator.onLine){alert('Connect to the internet to check for updates.');return;} try{const r=await navigator.serviceWorker?.getRegistration();if(r)await r.update();}catch(e){} location.reload(); },
   lockNow() { ui.more = false; if (window.PB && PB.lock) PB.lock(); },
@@ -276,7 +300,7 @@ document.addEventListener('click', e => {
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
   const a = e.target.closest('[data-act]'); if (a && actions[a.dataset.act]) actions[a.dataset.act](a);
 });
-window.PB = { S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, NAV, dlg, form, go, ic, gauge, trend, band, creditFactors, CATS, parseCsv, guess, netWorth, utilization, curMonth };
+window.PB = { mergeAccounts, S: () => S, setS: v => { S = v; }, blank, sample, save, render, ask, money, esc, uid, today, isDebt, acct, $, ui, views, actions, NAV, dlg, form, go, ic, gauge, trend, band, creditFactors, CATS, parseCsv, guess, netWorth, utilization, curMonth };
 render();
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>{r.update().catch(()=>{});document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')r.update().catch(()=>{});});}).catch(()=>{});
 })();
