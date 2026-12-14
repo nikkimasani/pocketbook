@@ -121,7 +121,7 @@ actions.inboxReduced=()=>{const p=preview||{};PB.ask('Confirm one-time reduced p
   if(v.verify!=='yes')return false;try{applyReduced(debts().find(a=>a.id===v.acct),v.due,Number.isNaN(v.original)?null:v.original,v.required);finish('One-time arrangement saved. No recurring obligation was created.');}catch(e){alert(e.message);return false;}
 });};
 views.inbox=render;
-PB.NAV.push(['inbox','Inbox','report']);
+
 const oldFix=views.fix;
 views.fix=()=>oldFix()+(ui.fixAcct?'':'<div class="card" style="margin-top:12px"><h3>Financial inbox</h3><p class="sub">Review a creditor notice and reconcile it with your recovery plan.</p><button class="btn" data-go="inbox">Open inbox</button></div>');
 const oldSetS=PB.setS;
