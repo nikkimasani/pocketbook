@@ -194,8 +194,8 @@ const shortDate = d => { const t = new Date(d + 'T00:00:00'); return isNaN(t) ? 
 function txnRow(t) { const a = acct(t.acct), c = CATCOL[t.cat] || CATCOL.Other; return `<div class="row"><span class="av" style="background:${c[0]};color:${c[1]}">${esc((t.desc || '?')[0].toUpperCase())}</span><div class="l"><b>${esc(t.desc)}</b><span>${shortDate(t.date)} · ${esc(t.cat)}</span></div><span class="num ${t.amount > 0 ? 'pos' : ''}">${t.amount > 0 ? '+' : ''}${money(t.amount, 2)}</span><button class="x" data-act="delTxn" data-id="${t.id}" aria-label="Delete">×</button></div>`; }
 
 // ---------- shell ----------
-const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['connect', 'Connect', 'link'], ['report', 'Report', 'report'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];
-const BAR = ['overview', 'money', 'accounts', 'fix'], MORE = ['budgets', 'credit', 'report', 'connect', 'import', 'guide'];
+const NAV = [['overview', 'Home', 'home'], ['money', 'Money', 'money'], ['budgets', 'Budgets', 'budgets'], ['accounts', 'Accounts', 'accounts'], ['fix', 'Fix', 'fix'], ['credit', 'Credit', 'credit'], ['connect', 'Connect', 'link'], ['report', 'Report', 'report'], ['inbox', 'Inbox', 'report'], ['import', 'Import', 'import'], ['guide', 'Guide', 'guide']];
+const BAR = ['overview', 'money', 'accounts', 'fix'], MORE = ['budgets', 'credit', 'report', 'inbox', 'connect', 'import', 'guide'];
 const routeOf = () => { const t = (location.hash || '#overview').replace(/^#\/?/, '').split('?')[0]; return NAV.some(n => n[0] === t) ? t : 'overview'; };
 const ui = { tab: routeOf(), more: false };
 function render() {
