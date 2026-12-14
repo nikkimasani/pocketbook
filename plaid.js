@@ -86,6 +86,20 @@ async function syncItem(it) {
     const c = credit[x.account_id];
     if (c) { if (typeof c.apr === 'number') a.apr = c.apr; a.due = c.due || null; a.minPay = typeof c.min === 'number' ? c.min : null; a.overdue = !!c.overdue; }
   });
+  // Fold duplicates: an account from SimpleFIN or an import with the same last 4 digits as a Plaid account is the same account.
+  let folded = 0;
+  s.accounts.filter(a => a.pid && a.item === it.id).forEach(a => {
+    const k = l4(a.name); if (!k) return;
+    s.accounts.filter(d => d !== a && !d.pid && l4(d.name) === k).forEach(d => {
+      if (d.sfid && !a.sfid) a.sfid = d.sfid;
+      if (!a.limit && d.limit) a.limit = d.limit;
+      if (a.apr == null && d.apr != null) a.apr = d.apr;
+      const keys = new Set(s.txns.filter(t => t.acct === a.id).map(t => t.date + '|' + (+t.amount).toFixed(2)));
+      s.txns = s.txns.filter(t => { if (t.acct !== d.id) return true; const key = t.date + '|' + (+t.amount).toFixed(2); if (keys.has(key)) return false; keys.add(key); t.acct = a.id; return true; });
+      s.accounts = s.accounts.filter(q => q !== d); folded++;
+    });
+  });
+  merged += folded;
   const byPid = {}; s.accounts.forEach(a => { if (a.pid) byPid[a.pid] = a; });
   const other = new Set(s.txns.filter(t => t.sfid && !String(t.sfid).startsWith('pl:')).map(cKey));
   const have = new Set(s.txns.map(t => t.sfid).filter(Boolean));
