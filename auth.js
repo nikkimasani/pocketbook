@@ -138,7 +138,7 @@ async function vaultScreen(forceNew) {
         const o = await open_(row.blob, pass); state = o.data; cryptoKey = o.key; salt = o.salt;
         try { localStorage.setItem(CACHE + '.' + session.uid, row.blob); } catch (x) {}
       }
-      PB.setS(state); status = 'open'; hideGate(); mountBar(); setPill('Saved'); PB.render(); armIdle();
+      PB.setS(state); status = 'open'; hideGate(); mountBar(); setPill('Saved'); if(PB.repairAccountTypes?.(state))PB.save(); PB.render(); armIdle();
     } catch (er) { cryptoKey = null; busy(btn, false); msg(first ? 'Could not create vault: ' + er.message : 'Wrong passphrase.'); }
   };
 }
