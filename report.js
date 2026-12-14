@@ -123,7 +123,7 @@ views.report = () => {
     <p style="margin:0 0 14px"><button class="btn ghost" data-act="repCopy">Copy prompt</button></p>
     <p><span class="stepn">3</span><b>Paste the reply</b></p>
     <textarea id="rep_txt" rows="5" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Paste the JSON here">${esc(st.text)}</textarea>
-    <div class="tools" style="margin-top:12px"><button class="btn" data-act="repImport">Import</button>${r ? '<button class="btn ghost" data-act="repCancel">Cancel</button>' : ''}</div></div>`;
+    <div class="tools" style="margin-top:12px"><button class="btn" data-act="repImport">Import selected report</button>${r ? '<button class="btn ghost" data-act="repCancel">Cancel</button>' : ''}</div></div>`;
   if (!r || st.importing) return `${head}${m}${coverage}${importer}`;
   const open = r.tradelines.filter(t => isOpen(t)), bad = r.tradelines.filter(isBad), closed = r.tradelines.filter(t => (t.status === 'closed' || t.status === 'paid') && !isBad(t));
   const flagged = r.tradelines.filter(t => t.notmine), age = daysSince(r.asOf);
@@ -224,8 +224,8 @@ actions.repToAccts = el => {
   t.accountId=a.id;applyToFix(t,a);S().accounts.push(a);S().sample=false;PB.save();st.msg='Added reported debt to Fix; verify current balance and ownership.';PB.render();
 };
 actions.repFile = () => {
-  const input=document.createElement('input');input.type='file';input.accept='.json,.txt,application/json,text/plain';
-  input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error('File exceeds 5 MB.');st.text=await file.text();st.importing=true;st.err='';st.msg='File loaded; review and import.';}catch(e){st.err=e.message;}PB.render();};input.click();
+  const state=S(),input=document.createElement('input');input.type='file';input.accept='.json,.txt,application/json,text/plain';
+  input.onchange=async()=>{const file=input.files?.[0];if(!file)return;try{if(file.size>5*1024*1024)throw Error('File exceeds 5 MB.');const content=await file.text();if(S()!==state)return;const raw=readJson(content);const preview=normalize(raw.pocketbook_import===1?fromFinance(raw):raw);st.text=content;st.importing=true;st.err='';st.msg='File ready: '+preview.tradelines.length+' records, '+(preview.scores?.length||0)+' scores. Tap Import selected report to save.';}catch(e){st.err=e.message;}PB.render();};input.click();
 };
 actions.repManual = () => {
   PB.ask('Add to report', [{ n: 'name', l: 'Creditor and last 4 digits' }, { n: 'kind', l: 'Type', opts: KIND.map(k => ({ v: k, t: KLAB[k] })) }, { n: 'status', l: 'Status', opts: STAT.map(s => ({ v: s, t: s[0].toUpperCase() + s.slice(1) })) }, { n: 'balance', l: 'Balance', t: 'number', v: 0 }, { n: 'limit', l: 'Credit limit (optional)', t: 'number' }], v => {
