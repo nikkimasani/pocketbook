@@ -58,3 +58,22 @@ assert.equal(historical.tradelines[0].paymentHistory.length,2);
 assert.equal(PB.creditReport.paymentHistory(historical.tradelines[0]).includes('60Late'),true);
 assert.equal(PB.creditReport.fromFinance({accounts:[]}).inquiries,null);
 console.log('Credit history regression tests passed.');
+
+async function testBankSync(){
+  const bank=state.accounts[0];bank.sfid='sf-1';bank.type='checking';bank.balance=100;bank.asOf=1768000000;bank.raw=100;
+  state.sf={url:'fixture',last:0};state.txns=[];
+  let response={connections:[{conn_id:'bank',name:'Example Bank'}],errlist:[],accounts:[{id:'sf-1',conn_id:'bank',name:'Checking 1111',balance:'100',currency:'USD','available-balance':'75','balance-date':1768000000,transactions:[]}]};
+  PB.fn=async()=>response;
+  new Function('window','document',fs.readFileSync(path.join(__dirname,'..','connect.js'),'utf8'))({PB},{getElementById:()=>null});
+  let r=await PB.simplefin.sync(false);
+  assert.equal(r.summary.includes('No newer balances'),true);
+  assert.equal(bank.balance,100);assert.equal(bank.balanceAvailable,75);
+  response.accounts[0].balance='200';response.accounts[0]['balance-date']=1768003600;
+  r=await PB.simplefin.sync(false);assert.equal(bank.balance,200);assert.equal(r.summary.includes('1 newer bank timestamp'),true);
+  response.accounts[0].balance='10';response.accounts[0]['balance-date']=1768000000;
+  await PB.simplefin.sync(false);assert.equal(bank.balance,200);
+  response.accounts=[];response.errlist=[{code:'con.auth',msg:'Authentication required'}];
+  r=await PB.simplefin.sync(false);assert.equal(bank.sfMissing,true);assert.equal(bank.balance,200);assert.equal(r.errs.length,1);
+  console.log('Bank snapshot freshness tests passed.');
+}
+testBankSync().catch(e=>{console.error(e);process.exitCode=1;});
