@@ -185,3 +185,11 @@ details.gd li{margin:5px 0}
 .rowact{display:flex;gap:8px;flex-wrap:wrap;padding:0 0 12px}.rowact .btn{padding:7px 14px;font-size:13px}
 
 #tabbar button span.i{max-width:100%}.row .l{min-width:0;overflow-wrap:anywhere}.release-label{font-size:10px;color:var(--mute);font-weight:500;letter-spacing:0;white-space:nowrap}
+.lp-hero{gap:30px}
+.lp-month{margin:0;padding:18px;background:var(--s1);border:1px solid var(--line);border-radius:20px;max-width:520px}
+.lp-month figcaption{color:var(--mute);font-size:14px;margin-bottom:12px}
+.lp-month p{margin:14px 0 0;padding-top:12px;border-top:1px solid var(--line);font-size:14.5px}
+.lp-bar{display:grid;grid-template-columns:1fr auto;gap:5px 10px;margin-top:12px;font-size:14.5px}
+.lp-bar i{grid-column:1/-1;height:6px;border-radius:3px;background:var(--mint)}
+@media(min-width:900px){.lp-hero{grid-template-columns:1fr 1fr}}
+@media(max-width:600px){.lp-hero{padding:18px 0 24px}.lp-hero h1{margin-bottom:20px}}

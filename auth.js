@@ -160,9 +160,17 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && sta
 
 // ---------- landing ----------
 function landing() {
+  // A made-up month, so the first screen shows the app instead of describing it.
+  const sampleMonth = () => {
+    const rows = [['Home', 1450], ['Groceries', 157], ['Utilities', 88], ['Dining', 54]], top = 1450;
+    return `<figure class="lp-month" aria-label="Sample month"><figcaption>A sample month</figcaption>
+      <div class="split"><div><span>In</span><b class="num pos">$3,400</b></div><div><span>Spent</span><b class="num">$1,749</b></div><div><span>Left</span><b class="num">$1,651</b></div></div>
+      ${rows.map(([k, v]) => `<div class="lp-bar"><span>${k}</span><b class="num">$${v.toLocaleString('en-US')}</b><i style="width:${Math.max(4, v / top * 100)}%"></i></div>`).join('')}
+      <p>A $16 subscription costs <b>$192 a year</b></p></figure>`;
+  };
   const feats = [['chart', 'Spending'], ['credit', 'Credit report'], ['fix', 'Debt fix'], ['link', 'Bank sync']];
   const html = `<div class="lp"><div class="lp-nav"><div class="brand"><span class="mark"></span>Pocketbook</div><button class="btn ghost" id="lp_in">Sign in</button></div>
-  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money,<br><em>in one place.</em></h1><div class="lp-cta"><button class="btn" id="lp_up">Get started</button></div></div></section>
+  <div class="lp-wrap"><section class="lp-hero"><div><h1>Your money,<br>in one place.</h1><div class="lp-cta"><button class="btn" id="lp_up">Get started</button></div></div>${sampleMonth()}</section>
   <div class="lp-feats">${feats.map(f => `<div class="lp-feat">${PB.ic(f[0], 20)}${f[1]}</div>`).join('')}</div>
   <div class="lp-foot">${PB.ic('lock', 14)} Encrypted on your device</div></div></div>`;
   const g2 = showGate(html, true);
